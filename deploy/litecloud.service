@@ -1,0 +1,32 @@
+[Unit]
+Description=LiteCloud personal file storage
+After=network.target
+
+[Service]
+Type=simple
+User=litecloud
+Group=litecloud
+WorkingDirectory=/opt/litecloud
+ExecStart=/opt/litecloud/litecloud-server
+Environment=LITECLOUD_DATA_DIR=/var/lib/litecloud
+Environment=LITECLOUD_WEB_DIR=/opt/litecloud/dist
+Environment=LITECLOUD_PUBLIC_URL=https://cloud.example.com
+Environment=LITECLOUD_LISTEN=127.0.0.1:8080
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/litecloud
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=true
+LimitNOFILE=1024
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

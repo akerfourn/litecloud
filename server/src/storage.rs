@@ -1,0 +1,410 @@
+use std::{
+    io::{Read, Write},
+    path::Path,
+    sync::Arc,
+    time::UNIX_EPOCH,
+};
+
+use axum::http::StatusCode;
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, OpenOptions},
+};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    error::{AppError, Result},
+    paths::{name, parent, validate_path},
+};
+
+pub const MAX_ENTRIES: usize = 2000;
+pub const MAX_OBJECTS: usize = 100_000;
+
+#[derive(Clone)]
+pub struct Storage {
+    users: Arc<Dir>,
+}
+
+pub struct UserStorage {
+    pub files: Dir,
+    pub temporary: Dir,
+    pub trash: Dir,
+    pub chunks: Dir,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DiskEntry {
+    pub path: String,
+    pub name: String,
+    pub is_directory: bool,
+    pub size: u64,
+    pub modified: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct TrashEntry {
+    pub id: String,
+    pub path: String,
+    pub deleted_at: i64,
+}
+
+impl Storage {
+    pub fn open(data_dir: &Path) -> Result<Self> {
+        let data = Dir::open_ambient_dir(data_dir, ambient_authority())?;
+        data.create_dir_all("users")?;
+        let storage = Self {
+            users: Arc::new(data.open_dir("users")?),
+        };
+        storage.cleanup_temporary()?;
+        Ok(storage)
+    }
+
+    fn cleanup_temporary(&self) -> Result<()> {
+        for user in self.users.entries()? {
+            let user = user?;
+            let name = user.file_name().to_string_lossy().into_owned();
+            if !valid_id(&name) {
+                continue;
+            }
+            let storage = self.user(&name)?;
+            for entry in storage.temporary.entries()? {
+                let entry = entry?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !valid_id(&name) {
+                    return Err(AppError::bad_request("Fichier temporaire non reconnu."));
+                }
+                let metadata = storage.temporary.symlink_metadata(&name)?;
+                if metadata.is_dir() && !metadata.is_symlink() {
+                    storage.temporary.remove_dir_all(&name)?;
+                } else {
+                    storage.temporary.remove_file(&name)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn provision(&self, id: &str) -> Result<()> {
+        self.users.create_dir(id)?;
+        let directory = self.users.open_dir(id)?;
+        for name in ["files", "temporary", "trash", "chunks"] {
+            directory.create_dir(name)?;
+        }
+        Ok(())
+    }
+
+    pub fn user(&self, id: &str) -> Result<UserStorage> {
+        if !valid_id(id) {
+            return Err(AppError::internal());
+        }
+        let directory = self.users.open_dir(id)?;
+        Ok(UserStorage {
+            files: directory.open_dir("files")?,
+            temporary: directory.open_dir("temporary")?,
+            trash: directory.open_dir("trash")?,
+            chunks: directory.open_dir("chunks")?,
+        })
+    }
+}
+
+impl UserStorage {
+    pub fn ensure_capacity(&self, path: &str) -> Result<()> {
+        self.check_path(path, false)?;
+        if self.files.try_exists(path)? {
+            return Ok(());
+        }
+        let mut count = 0usize;
+        for entry in self.files.read_dir(disk_path(parent(path)))? {
+            entry?;
+            count += 1;
+            if count >= MAX_ENTRIES {
+                return Err(AppError::new(
+                    StatusCode::INSUFFICIENT_STORAGE,
+                    "Ce dossier contient déjà 2000 éléments.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn sync_parent(&self, path: &str) -> Result<()> {
+        #[cfg(unix)]
+        {
+            self.files.open(disk_path(parent(path)))?.sync_all()?;
+            self.trash.open(".")?.sync_all()?;
+            self.temporary.open(".")?.sync_all()?;
+        }
+        #[cfg(not(unix))]
+        let _ = path;
+        Ok(())
+    }
+    pub fn check_path(&self, path: &str, root: bool) -> Result<()> {
+        validate_path(path, root)?;
+        let mut current = String::new();
+        for component in path.split('/').filter(|part| !part.is_empty()) {
+            if !current.is_empty() {
+                current.push('/');
+            }
+            current.push_str(component);
+            match self.files.symlink_metadata(&current) {
+                Ok(metadata) if metadata.is_symlink() => {
+                    return Err(AppError::new(
+                        StatusCode::FORBIDDEN,
+                        "Les liens symboliques ne sont pas pris en charge.",
+                    ));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }
+
+    pub fn entry(&self, path: &str) -> Result<DiskEntry> {
+        self.check_path(path, true)?;
+        let metadata = self.files.metadata(disk_path(path))?;
+        if !metadata.is_file() && !metadata.is_dir() {
+            return Err(AppError::new(
+                StatusCode::FORBIDDEN,
+                "Type de fichier non pris en charge.",
+            ));
+        }
+        let modified = metadata
+            .modified()?
+            .into_std()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let size = if metadata.is_dir() { 0 } else { metadata.len() };
+        Ok(DiskEntry {
+            path: path.to_owned(),
+            name: name(path).to_owned(),
+            is_directory: metadata.is_dir(),
+            size,
+            modified,
+        })
+    }
+
+    pub fn list(&self, path: &str) -> Result<Vec<DiskEntry>> {
+        if !self.entry(path)?.is_directory {
+            return Err(AppError::new(
+                StatusCode::CONFLICT,
+                "Ce chemin n'est pas un dossier.",
+            ));
+        }
+        let mut entries = Vec::new();
+        for item in self.files.read_dir(disk_path(path))? {
+            if entries.len() >= MAX_ENTRIES {
+                return Err(AppError::new(
+                    StatusCode::INSUFFICIENT_STORAGE,
+                    "Trop de fichiers dans ce dossier (2000 maximum par réponse).",
+                ));
+            }
+            let filename = item?
+                .file_name()
+                .into_string()
+                .map_err(|_| AppError::bad_request("Nom de fichier non UTF-8."))?;
+            let child = if path.is_empty() {
+                filename
+            } else {
+                format!("{path}/{filename}")
+            };
+            entries.push(self.entry(&child)?);
+        }
+        entries.sort_by(|left, right| {
+            right
+                .is_directory
+                .cmp(&left.is_directory)
+                .then(left.name.cmp(&right.name))
+        });
+        Ok(entries)
+    }
+
+    pub fn usage(&self) -> Result<u64> {
+        Ok(self.inventory()?.0)
+    }
+
+    pub fn inventory(&self) -> Result<(u64, usize)> {
+        let mut remaining = MAX_OBJECTS;
+        let files = directory_size(&self.files, 0, &mut remaining)?;
+        let trash = directory_size(&self.trash, 0, &mut remaining)?;
+        let temporary = directory_size(&self.temporary, 0, &mut remaining)?;
+        let chunks = directory_size(&self.chunks, 0, &mut remaining)?;
+        let bytes = files
+            .checked_add(trash)
+            .and_then(|size| size.checked_add(temporary))
+            .and_then(|size| size.checked_add(chunks))
+            .ok_or_else(AppError::internal)?;
+        Ok((bytes, MAX_OBJECTS - remaining))
+    }
+
+    pub fn create_temporary(&self, id: &str) -> Result<std::fs::File> {
+        Ok(self
+            .temporary
+            .open_with(id, OpenOptions::new().write(true).create_new(true))?
+            .into_std())
+    }
+
+    pub fn archive(&self, path: &str, id: &str, now: i64, copy: bool) -> Result<TrashEntry> {
+        self.check_path(path, false)?;
+        let mut count = 0usize;
+        for item in self.trash.entries()? {
+            if item?.file_name().to_string_lossy().ends_with(".json") {
+                count += 1;
+            }
+            if count >= MAX_ENTRIES {
+                return Err(AppError::new(
+                    StatusCode::INSUFFICIENT_STORAGE,
+                    "La corbeille est pleine. Videz-la pour continuer.",
+                ));
+            }
+        }
+        let entry = TrashEntry {
+            id: id.to_owned(),
+            path: path.to_owned(),
+            deleted_at: now,
+        };
+        let bytes = serde_json::to_vec(&entry).map_err(|_| AppError::internal())?;
+        let mut metadata = self.trash.open_with(
+            format!("{id}.json"),
+            OpenOptions::new().write(true).create_new(true),
+        )?;
+        metadata.write_all(&bytes)?;
+        metadata.sync_all()?;
+        if copy {
+            self.files.copy(path, &self.trash, id)?;
+            self.trash
+                .open_with(id, OpenOptions::new().read(true).write(true))?
+                .sync_all()?;
+        } else {
+            self.files.rename(path, &self.trash, id)?;
+        }
+        self.sync_parent(path)?;
+        Ok(entry)
+    }
+
+    pub fn trash_list(&self) -> Result<Vec<TrashEntry>> {
+        let mut result = Vec::new();
+        for item in self.trash.entries()? {
+            let item = item?;
+            let filename = item.file_name().to_string_lossy().into_owned();
+            if !filename.ends_with(".json") {
+                continue;
+            }
+            if result.len() >= MAX_ENTRIES {
+                return Err(AppError::new(
+                    StatusCode::INSUFFICIENT_STORAGE,
+                    "La corbeille contient trop d'entrées.",
+                ));
+            }
+            let entry: TrashEntry = serde_json::from_reader(self.trash.open(&filename)?.take(4096))
+                .map_err(|_| AppError::internal())?;
+            if valid_id(&entry.id) && self.trash.try_exists(&entry.id)? {
+                result.push(entry);
+            }
+        }
+        result.sort_by_key(|entry| std::cmp::Reverse(entry.deleted_at));
+        Ok(result)
+    }
+
+    pub fn restore(&self, id: &str) -> Result<String> {
+        if !valid_id(id) {
+            return Err(AppError::bad_request("Identifiant de corbeille invalide."));
+        }
+        let entry: TrashEntry =
+            serde_json::from_reader(self.trash.open(format!("{id}.json"))?.take(4096))
+                .map_err(|_| AppError::internal())?;
+        if entry.id != id {
+            return Err(AppError::internal());
+        }
+        self.check_path(&entry.path, false)?;
+        if self.files.try_exists(&entry.path)? {
+            return Err(AppError::new(
+                StatusCode::CONFLICT,
+                "Le chemin d'origine existe déjà.",
+            ));
+        }
+        self.ensure_capacity(&entry.path)?;
+        self.files.open_dir(disk_path(parent(&entry.path)))?;
+        self.trash.rename(id, &self.files, &entry.path)?;
+        self.trash.remove_file(format!("{id}.json"))?;
+        self.sync_parent(&entry.path)?;
+        Ok(entry.path)
+    }
+
+    pub fn purge(&self, id: &str) -> Result<String> {
+        if !valid_id(id) {
+            return Err(AppError::bad_request("Identifiant de corbeille invalide."));
+        }
+        let entry: TrashEntry =
+            serde_json::from_reader(self.trash.open(format!("{id}.json"))?.take(4096))
+                .map_err(|_| AppError::internal())?;
+        if entry.id != id {
+            return Err(AppError::internal());
+        }
+        let metadata = self.trash.symlink_metadata(id)?;
+        if metadata.is_symlink() {
+            return Err(AppError::new(
+                StatusCode::FORBIDDEN,
+                "Lien symbolique interdit.",
+            ));
+        }
+        if metadata.is_dir() {
+            self.trash.remove_dir_all(id)?;
+        } else {
+            self.trash.remove_file(id)?;
+        }
+        self.trash.remove_file(format!("{id}.json"))?;
+        #[cfg(unix)]
+        self.trash.open(".")?.sync_all()?;
+        Ok(entry.path)
+    }
+}
+
+pub fn disk_path(path: &str) -> &str {
+    if path.is_empty() { "." } else { path }
+}
+pub fn valid_id(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn directory_size(directory: &Dir, depth: usize, remaining: &mut usize) -> Result<u64> {
+    if depth > 32 {
+        return Err(AppError::bad_request("Arborescence trop profonde."));
+    }
+    let mut size = 0u64;
+    for item in directory.entries()? {
+        if *remaining == 0 {
+            return Err(AppError::new(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "Limite de 100000 objets atteinte.",
+            ));
+        }
+        *remaining -= 1;
+        let item = item?;
+        let metadata = match directory.symlink_metadata(item.file_name()) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if metadata.is_symlink() {
+            return Err(AppError::new(
+                StatusCode::FORBIDDEN,
+                "Lien symbolique interdit dans le stockage.",
+            ));
+        }
+        let bytes = if metadata.is_dir() {
+            directory_size(&directory.open_dir(item.file_name())?, depth + 1, remaining)?
+        } else if metadata.is_file() {
+            metadata.len()
+        } else {
+            return Err(AppError::bad_request("Fichier spécial interdit."));
+        };
+        size = size.checked_add(bytes).ok_or_else(AppError::internal)?;
+    }
+    Ok(size)
+}

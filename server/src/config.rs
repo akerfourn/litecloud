@@ -1,17 +1,74 @@
 use std::{env, ffi::OsString, io, net::SocketAddr, path::PathBuf};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     pub listen_addr: SocketAddr,
     pub web_dir: Option<PathBuf>,
+    pub data_dir: PathBuf,
+    pub public_url: String,
+    pub max_upload_bytes: u64,
 }
 
 impl Config {
     pub fn from_env() -> io::Result<Self> {
-        Self::from_values(
+        let mut config = Self::from_values(
             env::var_os("LITECLOUD_LISTEN"),
             env::var_os("LITECLOUD_WEB_DIR"),
-        )
+        )?;
+        config.data_dir = env::var_os("LITECLOUD_DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("data"));
+        if config.data_dir.as_os_str().is_empty() {
+            return Err(invalid_input("LITECLOUD_DATA_DIR must not be empty"));
+        }
+        config.public_url = match env::var("LITECLOUD_PUBLIC_URL") {
+            Ok(value) => value.trim_end_matches('/').to_owned(),
+            Err(env::VarError::NotPresent) if config.web_dir.is_some() => {
+                format!("http://{}", config.listen_addr)
+            }
+            Err(env::VarError::NotPresent) => "http://127.0.0.1:5173".to_owned(),
+            Err(_) => return Err(invalid_input("LITECLOUD_PUBLIC_URL must be Unicode")),
+        };
+        if let Some(value) = env::var_os("LITECLOUD_MAX_UPLOAD_BYTES") {
+            config.max_upload_bytes = value
+                .to_str()
+                .and_then(|value| value.parse().ok())
+                .filter(|value| *value > 0)
+                .ok_or_else(|| {
+                    invalid_input("LITECLOUD_MAX_UPLOAD_BYTES must be a positive integer")
+                })?;
+        }
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn validate(&self) -> io::Result<()> {
+        if !self.listen_addr.ip().is_loopback() {
+            return Err(invalid_input(
+                "Le serveur HTTP doit écouter sur loopback ; utilisez un reverse proxy HTTPS pour l'accès distant.",
+            ));
+        }
+        let url = url::Url::parse(&self.public_url)
+            .map_err(|_| invalid_input("Invalid LITECLOUD_PUBLIC_URL"))?;
+        if !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.path() != "/"
+        {
+            return Err(invalid_input(
+                "LITECLOUD_PUBLIC_URL must be an origin without credentials, path, query or fragment",
+            ));
+        }
+        let local = matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"));
+        if url.scheme() != "https"
+            && !(url.scheme() == "http" && local && self.listen_addr.ip().is_loopback())
+        {
+            return Err(invalid_input(
+                "HTTPS is required except for development on loopback",
+            ));
+        }
+        Ok(())
     }
 
     fn from_values(listen_addr: Option<OsString>, web_dir: Option<OsString>) -> io::Result<Self> {
@@ -36,6 +93,9 @@ impl Config {
         Ok(Self {
             listen_addr,
             web_dir,
+            data_dir: PathBuf::from("data"),
+            public_url: "http://127.0.0.1:5173".to_owned(),
+            max_upload_bytes: 1 << 30,
         })
     }
 }

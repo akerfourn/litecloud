@@ -26,6 +26,32 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build release
         run: cargo build --release --locked -p litecloud-server
+      - uses: actions/setup-node@v7
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - name: Package Linux binary and web application
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build:web
+          mkdir -p target/package
+          cp target/release/litecloud-server target/package/
+          cp -r frontend/dist target/package/dist
+          cp deploy/Caddyfile deploy/litecloud.service target/package/
+          cp docs/deployment.md target/package/
+          tar -czf target/litecloud-linux.tar.gz -C target/package .
+      - name: Upload Linux package
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v7
+        with:
+          name: litecloud-linux
+          path: target/litecloud-linux.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
   frontend:
     name: TypeScript

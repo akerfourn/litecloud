@@ -109,6 +109,15 @@ une fois les dépendances installées, n'utilisent pas de service externe.
 
 ## Lancer et vérifier
 
+Avant le premier démarrage, créer un compte local :
+
+```powershell
+npm run user:add -- alice
+```
+
+Le mot de passe demande au moins 15 caractères et n'est pas affiché. Les
+commandes d'administration exigent que le backend soit arrêté.
+
 Terminal 1, backend :
 
 ```powershell
@@ -128,6 +137,19 @@ page pour revérifier la connexion.
 
 La cible du proxy Vite se trouve dans `frontend/vite.config.ts`. La modifier si
 le backend écoute sur un autre port que 8080.
+
+Pour essayer le frontend compilé avec un seul serveur, arrêter les processus de
+développement puis lancer :
+
+```powershell
+npm run build
+npm run preview
+```
+
+Ouvrir <http://127.0.0.1:8080>. Le script configure le frontend pour son seul
+processus ; aucune variable n'est à définir dans le terminal. Les deux modes
+utilisent `data/` par défaut. Pour changer un mot de passe, backend arrêté :
+`npm run user:password -- alice`.
 
 Contrôler l'ensemble avant de proposer un commit :
 
@@ -178,7 +200,8 @@ Elles sont facultatives ; les commandes du dépôt restent la référence.
 
 La CI GitHub Actions vérifie Rust sous Linux et Windows. Elle vérifie aussi le
 formatage, ESLint, les types, les tests et le build du frontend sous Linux. Elle
-ne publie ni ne déploie rien.
+prépare un artefact Linux téléchargeable, sans déploiement automatique. Voir le
+[guide de déploiement](deployment.md) pour le serveur.
 
 ## Dépannage
 

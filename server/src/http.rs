@@ -1,29 +1,136 @@
-use std::path::PathBuf;
-
-use axum::{Json, Router, http::StatusCode, routing::get};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderValue, StatusCode},
+    middleware::{self, Next},
+    response::{IntoResponse, Redirect, Response},
+    routing::{any, delete, get, post},
+};
 use serde::Serialize;
 use tower_http::services::ServeDir;
 
-pub fn app(web_dir: Option<PathBuf>) -> Router {
+use crate::{auth, dav, error::AppError, native, ocs, state::AppState};
+
+pub fn app(state: AppState) -> Router {
     let api = Router::new()
         .route("/v1/server", get(server_info))
+        .route("/v1/auth/login", post(auth::login))
+        .route("/v1/auth/me", get(auth::me))
+        .route("/v1/auth/logout", post(auth::logout))
+        .route("/v1/auth/password", post(auth::change_password))
+        .route("/v1/auth/tokens", get(auth::tokens).post(auth::new_token))
+        .route("/v1/auth/tokens/{id}", delete(auth::revoke_token))
+        .route("/v1/auth/approve", post(auth::approve_flow))
+        .route("/v1/auth/flow-info", post(auth::flow_info))
+        .route("/v1/files", get(native::list))
+        .route("/v1/content", get(native::get).put(native::put))
+        .route("/v1/directories", post(native::directory))
+        .route("/v1/move", post(native::move_entry))
+        .route("/v1/copy", post(native::copy_entry))
+        .route("/v1/trash", get(native::trash).post(native::remove))
+        .route("/v1/trash/restore", post(native::restore))
+        .route("/v1/trash/{id}", delete(native::purge))
+        .route("/v1/quota", get(native::quota))
         .fallback(not_found);
-
-    let router = Router::new()
+    let mut router = Router::new()
         .route("/healthz", get(health))
+        .route("/status.php", get(ocs::status))
+        .route("/index.php/204", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/index.php/login/v2", post(auth::begin_flow))
+        .route("/index.php/login/v2/poll", post(auth::poll_flow))
+        .route("/login/v2", post(auth::begin_flow))
+        .route("/login/v2/poll", post(auth::poll_flow))
+        .route("/remote.php/dav", any(dav::handle))
+        .route("/remote.php/dav/{*rest}", any(dav::handle))
+        .route("/remote.php/webdav", any(dav::handle))
+        .route("/remote.php/webdav/{*rest}", any(dav::handle))
+        .route("/ocs/v1.php/{*rest}", any(ocs::handle))
+        .route("/ocs/v2.php/{*rest}", any(ocs::handle))
+        .route(
+            "/.well-known/webdav",
+            get(|| async { Redirect::temporary("/remote.php/dav/") }),
+        )
         .nest("/api", api);
-
-    match web_dir {
-        Some(path) => router.fallback_service(ServeDir::new(path)),
-        None => router.fallback(not_found),
+    if let Some(path) = &state.config.web_dir {
+        router = router.fallback_service(ServeDir::new(path));
+    } else {
+        router = router.fallback(not_found);
     }
+    router
+        .layer(DefaultBodyLimit::max(16384))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            security_headers,
+        ))
+        .with_state(state)
+}
+
+async fn security_headers(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let permit = match state.requests.clone().try_acquire_owned() {
+        Ok(permit) => permit,
+        Err(_) => {
+            return AppError::new(StatusCode::SERVICE_UNAVAILABLE, "Serveur occupé.")
+                .into_response();
+        }
+    };
+    if request.uri().to_string().len() > 4096 {
+        return StatusCode::URI_TOO_LONG.into_response();
+    }
+    let path = request.uri().path();
+    let credentials = path.starts_with("/remote.php/") || path.starts_with("/ocs/");
+    let asset = path.starts_with("/assets/");
+    let native_write = path.starts_with("/api/")
+        && !matches!(request.method().as_str(), "GET" | "HEAD" | "OPTIONS");
+    if native_write && let Err(error) = auth::check_browser_write(&state, request.headers()) {
+        return error.into_response();
+    }
+    let request = if request.method() != "PUT" {
+        timed_body(request)
+    } else {
+        request
+    };
+    let mut response = next.run(request).await;
+    drop(permit);
+    let unauthorized = response.status() == StatusCode::UNAUTHORIZED;
+    let headers = response.headers_mut();
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        "permissions-policy",
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    );
+    headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"));
+    headers.insert(
+        "cache-control",
+        HeaderValue::from_static(if asset {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-store"
+        }),
+    );
+    if credentials && unauthorized {
+        headers.insert(
+            "www-authenticate",
+            HeaderValue::from_static("Basic realm=\"LiteCloud\", charset=\"UTF-8\""),
+        );
+    }
+    if state.config.public_url.starts_with("https:") {
+        headers.insert(
+            "strict-transport-security",
+            HeaderValue::from_static("max-age=15552000"),
+        );
+    }
+    response
 }
 
 #[derive(Serialize)]
 struct Health {
     status: &'static str,
 }
-
 async fn health() -> Json<Health> {
     Json(Health { status: "ok" })
 }
@@ -33,7 +140,6 @@ struct ServerInfo {
     name: &'static str,
     version: &'static str,
 }
-
 async fn server_info() -> Json<ServerInfo> {
     Json(ServerInfo {
         name: "LiteCloud",
@@ -41,16 +147,32 @@ async fn server_info() -> Json<ServerInfo> {
     })
 }
 
-#[derive(Serialize)]
-struct ApiError {
-    error: &'static str,
+async fn not_found() -> Response {
+    AppError::new(StatusCode::NOT_FOUND, "route not found").into_response()
 }
 
-async fn not_found() -> (StatusCode, Json<ApiError>) {
-    (
-        StatusCode::NOT_FOUND,
-        Json(ApiError {
-            error: "route not found",
-        }),
-    )
+fn timed_body(request: Request) -> Request {
+    use futures_util::StreamExt;
+    let (parts, body) = request.into_parts();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+    let stream =
+        futures_util::stream::try_unfold(body.into_data_stream(), move |mut stream| async move {
+            let wait = deadline
+                .saturating_duration_since(tokio::time::Instant::now())
+                .min(std::time::Duration::from_secs(15));
+            let next = tokio::time::timeout(wait, stream.next())
+                .await
+                .map_err(|_| {
+                    AppError::new(
+                        StatusCode::REQUEST_TIMEOUT,
+                        "Lecture de la requête expirée.",
+                    )
+                })?;
+            match next {
+                Some(Ok(chunk)) => Ok(Some((chunk, stream))),
+                Some(Err(_)) => Err(AppError::bad_request("Requête interrompue.")),
+                None => Ok(None),
+            }
+        });
+    Request::from_parts(parts, axum::body::Body::from_stream(stream))
 }

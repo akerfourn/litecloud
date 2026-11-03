@@ -3,6 +3,107 @@ export interface ServerInfo {
   version: string;
 }
 
+export interface User {
+  id: string;
+  username: string;
+  quota: number;
+}
+
+export interface FileEntry {
+  id: number;
+  name: string;
+  path: string;
+  is_directory: boolean;
+  size: number;
+  modified: number;
+  etag: string;
+}
+
+export interface TrashEntry {
+  id: string;
+  path: string;
+  deleted_at: number;
+}
+
+export interface AppToken {
+  id: number;
+  name: string;
+  created_at: number;
+}
+
+export class HttpError extends Error {
+  public readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+    this.name = 'HttpError';
+  }
+}
+
+export function formString(data: FormData, name: string): string {
+  const value = data.get(name);
+  if (typeof value === 'string') return value;
+  return '';
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof HttpError) return error.message;
+  if (error instanceof Error && error.name === 'AbortError') return 'Opération annulée.';
+  return 'Le serveur est indisponible ou la connexion a été interrompue.';
+}
+
+export function responseError(payload: unknown, status: number): string {
+  if (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'error' in payload &&
+    typeof payload.error === 'string'
+  )
+    return payload.error;
+  return `L'opération a échoué (HTTP ${status}).`;
+}
+
+export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  headers.set('Accept', 'application/json');
+  if (options.body !== undefined) headers.set('Content-Type', 'application/json');
+  if (options.method !== undefined && options.method !== 'GET')
+    headers.set('X-LiteCloud-Request', '1');
+  const signals = [AbortSignal.timeout(30000)];
+  if (options.signal !== null && options.signal !== undefined) signals.push(options.signal);
+  const response = await fetch(`/api/v1${path}`, {
+    ...options,
+    headers,
+    credentials: 'same-origin',
+    signal: AbortSignal.any(signals),
+  });
+  if (response.status === 401 && path !== '/auth/login')
+    window.dispatchEvent(new Event('litecloud-session-expired'));
+  if (response.status === 204) return undefined as T;
+  const payload: unknown = await response.json();
+  if (!response.ok) throw new HttpError(response.status, responseError(payload, response.status));
+  return payload as T;
+}
+
+export function post<T>(path: string, body: unknown): Promise<T> {
+  return api<T>(path, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function joinPath(parent: string, name: string): string {
+  if (parent === '') return name;
+  return `${parent}/${name}`;
+}
+
+export function formatSize(size: number): string {
+  const units = ['o', 'Kio', 'Mio', 'Gio', 'Tio'];
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(size)} ${units[unit] ?? 'o'}`;
+}
+
 function isServerInfo(value: unknown): value is ServerInfo {
   return (
     typeof value === 'object' &&

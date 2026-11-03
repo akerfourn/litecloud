@@ -1,92 +1,916 @@
-use std::path::PathBuf;
-
 use axum::{
+    Router,
     body::{Body, to_bytes},
-    http::{Request, StatusCode, header::CONTENT_TYPE},
+    http::{Request, StatusCode},
     response::Response,
 };
-use litecloud_server::app;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use litecloud_server::{AppState, Secrets, app, config::Config};
 use serde_json::{Value, json};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicI64, AtomicU64, Ordering},
+    },
+};
+use tempfile::TempDir;
 use tower::ServiceExt;
+use zeroize::Zeroizing;
 
-async fn request(path: &str, web_dir: Option<PathBuf>) -> Response {
-    app(web_dir)
-        .oneshot(
-            Request::builder()
-                .uri(path)
-                .body(Body::empty())
-                .expect("test request should be valid"),
+const ORIGIN: &str = "http://127.0.0.1:5173";
+const PASSWORD: &str = "fixture-password-1234";
+struct Fixture {
+    state: AppState,
+    router: Router,
+    now: Arc<AtomicI64>,
+    _directory: TempDir,
+}
+
+impl Fixture {
+    async fn new(maximum: u64) -> Self {
+        let directory = tempfile::tempdir().expect("isolated fixture");
+        let now = Arc::new(AtomicI64::new(1_800_000_000));
+        let clock = now.clone();
+        let sequence = Arc::new(AtomicU64::new(1));
+        let secrets = Secrets {
+            now: Arc::new(move || clock.load(Ordering::SeqCst)),
+            random: Arc::new(move || {
+                Ok(format!("{:064x}", sequence.fetch_add(1, Ordering::SeqCst)))
+            }),
+        };
+        let config = Config {
+            listen_addr: "127.0.0.1:8080".parse().expect("address"),
+            web_dir: None,
+            data_dir: directory.path().join("private"),
+            public_url: ORIGIN.to_owned(),
+            max_upload_bytes: maximum,
+        };
+        let state = AppState::open_with(config, secrets).expect("state");
+        for username in ["alice", "bob"] {
+            state
+                .create_user(
+                    username.to_owned(),
+                    Zeroizing::new(PASSWORD.to_owned()),
+                    10_000_000,
+                )
+                .await
+                .expect("user");
+        }
+        Self {
+            router: app(state.clone()),
+            state,
+            now,
+            _directory: directory,
+        }
+    }
+    async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        credential: &str,
+        headers: &[(&str, &str)],
+        body: impl Into<Body>,
+    ) -> Response {
+        let mut request = Request::builder().method(method).uri(path);
+        if credential.starts_with("Basic ") {
+            request = request.header("authorization", credential);
+        } else if !credential.is_empty() {
+            request = request.header("cookie", credential);
+        }
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        self.router
+            .clone()
+            .oneshot(request.body(body.into()).expect("request"))
+            .await
+            .expect("response")
+    }
+    async fn post(&self, path: &str, cookie: &str, body: Value) -> Response {
+        self.send(
+            "POST",
+            path,
+            cookie,
+            &[
+                ("origin", ORIGIN),
+                ("x-litecloud-request", "1"),
+                ("content-type", "application/json"),
+            ],
+            body.to_string(),
         )
         .await
-        .expect("router should handle the request")
+    }
+    async fn login(&self, username: &str) -> String {
+        let response = self
+            .post(
+                "/api/v1/auth/login",
+                "",
+                json!({"username":username, "password":PASSWORD}),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response.headers()["set-cookie"].to_str().expect("cookie");
+        assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"));
+        cookie.split(';').next().expect("cookie pair").to_owned()
+    }
+    async fn token(&self, cookie: &str) -> String {
+        let token = json_body(
+            self.post(
+                "/api/v1/auth/tokens",
+                cookie,
+                json!({"name":"Fixture client"}),
+            )
+            .await,
+        )
+        .await;
+        format!(
+            "Basic {}",
+            STANDARD.encode(format!("alice:{}", token["token"].as_str().expect("token")))
+        )
+    }
 }
-
+async fn bytes(response: Response) -> Vec<u8> {
+    to_bytes(response.into_body(), 8 * 1024 * 1024)
+        .await
+        .expect("bounded body")
+        .to_vec()
+}
 async fn json_body(response: Response) -> Value {
-    let body = to_bytes(response.into_body(), 4096)
-        .await
-        .expect("response should fit the test limit");
-    serde_json::from_slice(&body).expect("response should contain valid JSON")
+    serde_json::from_slice(&bytes(response).await).expect("JSON")
 }
 
 #[tokio::test]
-async fn test_health_should_report_ok_when_server_is_running() {
-    let response = request("/healthz", None).await;
-
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()[CONTENT_TYPE], "application/json");
-    assert_eq!(json_body(response).await, json!({"status": "ok"}));
-}
-
-#[tokio::test]
-async fn test_server_info_should_identify_litecloud_when_requested() {
-    let response = request("/api/v1/server", None).await;
-
-    assert_eq!(response.status(), StatusCode::OK);
+async fn test_native_files_should_roundtrip_and_restore_when_authenticated() {
+    let f = Fixture::new(100_000).await;
+    let alice = f.login("alice").await;
+    let bob = f.login("bob").await;
     assert_eq!(
-        json_body(response).await,
-        json!({"name": "LiteCloud", "version": env!("CARGO_PKG_VERSION")})
+        f.post("/api/v1/directories", &alice, json!({"path":"docs"}))
+            .await
+            .status(),
+        StatusCode::CREATED
+    );
+    let content = vec![42u8; 20_000];
+    let response = f
+        .send(
+            "PUT",
+            "/api/v1/content?path=docs%2Fnotes.bin",
+            &alice,
+            &[
+                ("origin", ORIGIN),
+                ("x-litecloud-request", "1"),
+                ("if-none-match", "*"),
+            ],
+            content.clone(),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let entry = json_body(response).await;
+    assert_eq!(entry["size"], 20_000);
+    let response = f
+        .send(
+            "GET",
+            "/api/v1/content?path=docs%2Fnotes.bin",
+            &alice,
+            &[],
+            "",
+        )
+        .await;
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/octet-stream"
+    );
+    assert!(
+        response.headers()["content-disposition"]
+            .to_str()
+            .expect("disposition")
+            .starts_with("attachment")
+    );
+    assert_eq!(bytes(response).await, content);
+    assert_eq!(
+        f.send(
+            "GET",
+            "/api/v1/content?path=docs%2Fnotes.bin",
+            &bob,
+            &[],
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        f.post(
+            "/api/v1/move",
+            &alice,
+            json!({"from":"docs/notes.bin", "to":"docs/renamed.bin"})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    let listed = json_body(
+        f.send("GET", "/api/v1/files?path=docs", &alice, &[], "")
+            .await,
+    )
+    .await;
+    assert_eq!(listed[0]["id"], entry["id"], "rename preserves stable ID");
+    assert_eq!(
+        f.post(
+            "/api/v1/copy",
+            &alice,
+            json!({"from":"docs/renamed.bin", "to":"copy.bin"})
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        f.post("/api/v1/trash", &alice, json!({"path":"docs"}))
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let trash = json_body(f.send("GET", "/api/v1/trash", &alice, &[], "").await).await;
+    assert_eq!(trash[0]["path"], "docs");
+    assert_eq!(
+        f.post(
+            "/api/v1/trash/restore",
+            &alice,
+            json!({"id":trash[0]["id"]})
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        f.send(
+            "GET",
+            "/api/v1/content?path=docs%2Frenamed.bin",
+            &alice,
+            &[],
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::OK
     );
 }
 
 #[tokio::test]
-async fn test_api_should_return_json_error_when_route_is_unknown() {
-    let response = request("/api/v1/missing", None).await;
-
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+async fn test_nextcloud_should_connect_once_and_perform_common_dav_operations() {
+    let f = Fixture::new(100_000).await;
+    let alice = f.login("alice").await;
     assert_eq!(
-        json_body(response).await,
-        json!({"error": "route not found"})
+        json_body(f.send("GET", "/status.php", "", &[], "").await).await["productname"],
+        "LiteCloud"
+    );
+    let flow = json_body(f.send("POST", "/index.php/login/v2", "", &[], "").await).await;
+    let poll = format!(
+        "token={}",
+        flow["poll"]["token"].as_str().expect("poll token")
+    );
+    assert_eq!(
+        f.send(
+            "POST",
+            "/index.php/login/v2/poll",
+            "",
+            &[("content-type", "application/x-www-form-urlencoded")],
+            poll.clone()
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    let browser = flow["login"]
+        .as_str()
+        .expect("URL")
+        .split("#flow=")
+        .nth(1)
+        .expect("browser token");
+    assert_eq!(
+        f.post("/api/v1/auth/approve", &alice, json!({"flow":browser}))
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let credentials = json_body(
+        f.send(
+            "POST",
+            "/index.php/login/v2/poll",
+            "",
+            &[("content-type", "application/x-www-form-urlencoded")],
+            poll.clone(),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(credentials["loginName"], "alice");
+    assert_eq!(
+        f.send(
+            "POST",
+            "/index.php/login/v2/poll",
+            "",
+            &[("content-type", "application/x-www-form-urlencoded")],
+            poll
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    let basic = format!(
+        "Basic {}",
+        STANDARD.encode(format!(
+            "alice:{}",
+            credentials["appPassword"].as_str().expect("token")
+        ))
+    );
+    let root = "/remote.php/dav/files/alice/";
+    assert_eq!(
+        f.send("MKCOL", &format!("{root}docs"), &basic, &[], "")
+            .await
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        f.send(
+            "PUT",
+            &format!("{root}docs/hello.txt"),
+            &basic,
+            &[("if-none-match", "*")],
+            "hello world"
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
+    );
+    let response = f.send("PROPFIND", root, &basic, &[("depth", "1")], "<d:propfind xmlns:d=\"DAV:\"><d:prop><d:getetag/><d:resourcetype/><x:unknown xmlns:x=\"urn:test\"/></d:prop></d:propfind>").await;
+    assert_eq!(response.status(), StatusCode::MULTI_STATUS);
+    let xml = String::from_utf8(bytes(response).await).expect("XML");
+    roxmltree::Document::parse(&xml).expect("valid multistatus");
+    assert!(xml.contains("404 Not Found") && xml.contains("docs/"));
+    let range = f
+        .send(
+            "GET",
+            &format!("{root}docs/hello.txt"),
+            &basic,
+            &[("range", "bytes=6-10")],
+            "",
+        )
+        .await;
+    assert_eq!(range.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes(range).await, b"world");
+    let destination = format!("{ORIGIN}{root}moved.txt");
+    assert_eq!(
+        f.send(
+            "MOVE",
+            &format!("{root}docs/hello.txt"),
+            &basic,
+            &[("destination", &destination), ("overwrite", "F")],
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        f.send(
+            "PROPFIND",
+            "/remote.php/dav/files/bob/",
+            &basic,
+            &[("depth", "0")],
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        f.send("GET", "/ocs/v2.php/cloud/user?format=json", &basic, &[], "")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        f.send(
+            "DELETE",
+            "/ocs/v2.php/core/apppassword",
+            &basic,
+            &[("ocs-apirequest", "true")],
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        f.send("GET", &format!("{root}moved.txt"), &basic, &[], "")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
     );
 }
 
 #[tokio::test]
-async fn test_webdav_should_return_not_found_when_not_implemented() {
-    let response = request("/remote.php/dav/files/alice/", None).await;
-
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn test_frontend_should_serve_index_when_web_directory_is_configured() {
-    let web_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/web");
-    let response = request("/", Some(web_dir)).await;
-
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()[CONTENT_TYPE], "text/html");
-    let body = to_bytes(response.into_body(), 4096)
+async fn test_chunk_upload_should_assemble_without_exposing_intermediate_files() {
+    let f = Fixture::new(100_000).await;
+    let alice = f.login("alice").await;
+    let basic = f.token(&alice).await;
+    let group = "/remote.php/dav/uploads/alice/fixture-upload";
+    let destination = format!("{ORIGIN}/remote.php/dav/files/alice/assembled.bin");
+    assert_eq!(
+        f.send("MKCOL", group, &basic, &[("destination", &destination)], "")
+            .await
+            .status(),
+        StatusCode::CREATED
+    );
+    for (name, content) in [("00002", "second"), ("00001", "first")] {
+        assert_eq!(
+            f.send(
+                "PUT",
+                &format!("{group}/{name}"),
+                &basic,
+                &[("destination", &destination)],
+                content
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        if name == "00002" {
+            assert_eq!(
+                f.send(
+                    "MOVE",
+                    &format!("{group}/.file"),
+                    &basic,
+                    &[("destination", &destination)],
+                    ""
+                )
+                .await
+                .status(),
+                StatusCode::BAD_REQUEST,
+                "an upload missing its first chunk must never be published"
+            );
+        }
+    }
+    assert_eq!(
+        f.send("GET", &format!("{group}/00001"), &basic, &[], "")
+            .await
+            .status(),
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    assert_eq!(
+        f.send(
+            "MOVE",
+            &format!("{group}/.file"),
+            &basic,
+            &[("destination", &destination), ("oc-total-length", "11")],
+            ""
+        )
         .await
-        .expect("fixture should fit the test limit");
-    assert!(String::from_utf8_lossy(&body).contains("LiteCloud fixture"));
+        .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        bytes(
+            f.send(
+                "GET",
+                "/remote.php/dav/files/alice/assembled.bin",
+                &basic,
+                &[],
+                ""
+            )
+            .await
+        )
+        .await,
+        b"firstsecond"
+    );
 }
 
 #[tokio::test]
-async fn test_api_should_preserve_json_errors_when_frontend_is_enabled() {
-    let web_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/web");
-    let response = request("/api/v1/missing", Some(web_dir)).await;
+async fn test_security_should_reject_csrf_traversal_oversize_and_expired_sessions() {
+    let f = Fixture::new(32).await;
+    let alice = f.login("alice").await;
+    assert_eq!(
+        f.send(
+            "POST",
+            "/api/v1/directories",
+            &alice,
+            &[
+                ("content-type", "application/json"),
+                ("origin", "https://attacker.invalid")
+            ],
+            "{\"path\":\"unsafe\"}"
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    for path in [
+        "../outside",
+        "/absolute",
+        "a\\b",
+        "CON",
+        "file:secret",
+        "a/../../secret",
+    ] {
+        assert_eq!(
+            f.post("/api/v1/directories", &alice, json!({"path":path}))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST,
+            "reject {path}"
+        );
+    }
+    assert_eq!(
+        f.send(
+            "PUT",
+            "/api/v1/content?path=large.bin",
+            &alice,
+            &[("origin", ORIGIN), ("x-litecloud-request", "1")],
+            vec![0u8; 33]
+        )
+        .await
+        .status(),
+        StatusCode::INSUFFICIENT_STORAGE
+    );
+    assert_eq!(
+        f.send("GET", "/api/v1/content?path=large.bin", &alice, &[], "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let response = f.send("GET", "/api/v1/auth/me", &alice, &[], "").await;
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    #[cfg(windows)]
+    {
+        assert_eq!(
+            f.send(
+                "PUT",
+                "/api/v1/content?path=Case.txt",
+                &alice,
+                &[("origin", ORIGIN), ("x-litecloud-request", "1")],
+                "private"
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            f.post(
+                "/api/v1/move",
+                &alice,
+                json!({"from":"Case.txt", "to":"case.txt", "overwrite":true})
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            bytes(
+                f.send("GET", "/api/v1/content?path=Case.txt", &alice, &[], "")
+                    .await
+            )
+            .await,
+            b"private"
+        );
+    }
+    f.now.fetch_add(86401, Ordering::SeqCst);
+    assert_eq!(
+        f.send("GET", "/api/v1/auth/me", &alice, &[], "")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let (user, _) = f
+        .state
+        .db
+        .user_by_name("alice".to_owned())
+        .await
+        .expect("lookup")
+        .expect("alice");
+    assert!(
+        !f.state
+            .storage
+            .user(&user.id)
+            .expect("storage")
+            .files
+            .try_exists("large.bin")
+            .expect("existence")
+    );
+}
 
+#[tokio::test]
+async fn test_server_should_serve_frontend_without_exposing_database() {
+    let f = Fixture::new(1000).await;
+    let mut state = f.state.clone();
+    let mut config = (*state.config).clone();
+    config.web_dir = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/web"));
+    state.config = Arc::new(config);
+    let router = app(state);
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(
+        String::from_utf8(bytes(response).await)
+            .expect("html")
+            .contains("LiteCloud fixture")
+    );
+    let response = router
+        .oneshot(
+            Request::builder()
+                .uri("/litecloud.sqlite3")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .expect("response");
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert_eq!(
-        json_body(response).await,
-        json!({"error": "route not found"})
+        json_body(f.send("GET", "/healthz", "", &[], "").await).await,
+        json!({"status":"ok"})
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn test_storage_should_refuse_symlinks_outside_user_files() {
+    let f = Fixture::new(1000).await;
+    let alice = f.login("alice").await;
+    let (user, _) = f
+        .state
+        .db
+        .user_by_name("alice".to_owned())
+        .await
+        .expect("lookup")
+        .expect("alice");
+    std::os::unix::fs::symlink(
+        "/etc/passwd",
+        f.state
+            .config
+            .data_dir
+            .join("users")
+            .join(user.id)
+            .join("files/link"),
+    )
+    .expect("fixture symlink");
+    assert_eq!(
+        f.send("GET", "/api/v1/content?path=link", &alice, &[], "")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test]
+async fn test_replacement_should_preserve_old_bytes_and_revoke_access_after_password_change() {
+    let fixture = Fixture::new(1000).await;
+    let alice = fixture.login("alice").await;
+    let basic = fixture.token(&alice).await;
+    let path = "/remote.php/dav/files/alice/version.txt";
+    let first = fixture.send("PUT", path, &basic, &[], "original").await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let old_etag = first.headers()["etag"].to_str().expect("etag").to_owned();
+    assert_eq!(
+        fixture
+            .send("PUT", path, &basic, &[("if-match", "\"wrong\"")], "wrong")
+            .await
+            .status(),
+        StatusCode::PRECONDITION_FAILED
+    );
+    let replaced = fixture
+        .send(
+            "PUT",
+            path,
+            &basic,
+            &[("if-match", &old_etag), ("x-oc-mtime", "1700000000")],
+            "updated!",
+        )
+        .await;
+    assert_eq!(replaced.status(), StatusCode::NO_CONTENT);
+    assert_ne!(
+        replaced.headers()["etag"].to_str().expect("new etag"),
+        old_etag
+    );
+    let trash = json_body(fixture.send("GET", "/api/v1/trash", &alice, &[], "").await).await;
+    assert_eq!(trash[0]["path"], "version.txt");
+    assert_eq!(
+        fixture
+            .post(
+                "/api/v1/trash/restore",
+                &alice,
+                json!({"id":trash[0]["id"]})
+            )
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    let purge = format!(
+        "/api/v1/trash/{}",
+        trash[0]["id"].as_str().expect("trash id")
+    );
+    assert_eq!(
+        fixture
+            .send(
+                "DELETE",
+                &purge,
+                &alice,
+                &[("origin", ORIGIN), ("x-litecloud-request", "1")],
+                ""
+            )
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        bytes(fixture.send("GET", path, &basic, &[], "").await).await,
+        b"updated!"
+    );
+    assert_eq!(
+        fixture
+            .post(
+                "/api/v1/auth/password",
+                &alice,
+                json!({"current_password":PASSWORD, "new_password":"replacement-password-1234"})
+            )
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        fixture.send("GET", path, &basic, &[], "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        fixture
+            .send("GET", "/api/v1/auth/me", &alice, &[], "")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn test_quota_should_count_existing_files_and_unapproved_flows_should_expire() {
+    let fixture = Fixture::new(1000).await;
+    let alice = fixture.login("alice").await;
+    fixture
+        .state
+        .db
+        .call(|db| {
+            db.execute("UPDATE users SET quota = 64 WHERE username = 'alice'", [])?;
+            Ok(())
+        })
+        .await
+        .expect("small fixture quota");
+    for path in ["one.bin", "two.bin"] {
+        let url = format!("/api/v1/content?path={path}");
+        assert_eq!(
+            fixture
+                .send(
+                    "PUT",
+                    &url,
+                    &alice,
+                    &[("origin", ORIGIN), ("x-litecloud-request", "1")],
+                    vec![0u8; 32]
+                )
+                .await
+                .status(),
+            StatusCode::CREATED
+        );
+    }
+    assert_eq!(
+        fixture
+            .send(
+                "PUT",
+                "/api/v1/content?path=overflow.bin",
+                &alice,
+                &[("origin", ORIGIN), ("x-litecloud-request", "1")],
+                "x"
+            )
+            .await
+            .status(),
+        StatusCode::INSUFFICIENT_STORAGE
+    );
+    let flow = json_body(
+        fixture
+            .send("POST", "/index.php/login/v2", "", &[], "")
+            .await,
+    )
+    .await;
+    let browser = flow["login"]
+        .as_str()
+        .expect("URL")
+        .split("#flow=")
+        .nth(1)
+        .expect("browser token");
+    fixture.now.fetch_add(1201, Ordering::SeqCst);
+    assert_eq!(
+        fixture
+            .post("/api/v1/auth/approve", &alice, json!({"flow":browser}))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn test_server_should_bound_pending_work_and_clean_interrupted_uploads() {
+    let fixture = Fixture::new(1000).await;
+    let alice = fixture.login("alice").await;
+    let disk_slots = fixture
+        .state
+        .filesystem
+        .acquire_many(8)
+        .await
+        .expect("reserve disk budget");
+    assert_eq!(
+        fixture
+            .send("GET", "/api/v1/files", &alice, &[], "")
+            .await
+            .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    drop(disk_slots);
+
+    let mutation_slots = fixture
+        .state
+        .pending_mutations
+        .acquire_many(8)
+        .await
+        .expect("reserve mutation budget");
+    assert_eq!(
+        fixture
+            .post("/api/v1/directories", &alice, json!({"path":"busy"}))
+            .await
+            .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    drop(mutation_slots);
+
+    let interrupted = Body::from_stream(futures_util::stream::iter([
+        Ok(axum::body::Bytes::from_static(b"incomplete")),
+        Err(std::io::Error::other("fixture disconnect")),
+    ]));
+    assert_eq!(
+        fixture
+            .send(
+                "PUT",
+                "/api/v1/content?path=interrupted.bin",
+                &alice,
+                &[("origin", ORIGIN), ("x-litecloud-request", "1")],
+                interrupted
+            )
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let _uploads = fixture
+        .state
+        .uploads
+        .acquire_many(2)
+        .await
+        .expect("cleanup finished");
+    let (user, _) = fixture
+        .state
+        .db
+        .user_by_name("alice".to_owned())
+        .await
+        .expect("lookup")
+        .expect("user");
+    assert_eq!(
+        fixture
+            .state
+            .storage
+            .user(&user.id)
+            .expect("storage")
+            .temporary
+            .entries()
+            .expect("temporary directory")
+            .count(),
+        0
+    );
+    assert_eq!(
+        fixture
+            .send(
+                "GET",
+                "/api/v1/content?path=interrupted.bin",
+                &alice,
+                &[],
+                ""
+            )
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
     );
 }

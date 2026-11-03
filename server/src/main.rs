@@ -1,6 +1,11 @@
 use std::{env, error::Error, io};
 
-use litecloud_server::{app, config::Config};
+use clap::Parser;
+use litecloud_server::{
+    AppState, app,
+    cli::{Arguments, Command},
+    config::Config,
+};
 use tokio::{net::TcpListener, runtime::Builder};
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
@@ -16,18 +21,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         .with_target(false)
         .init();
 
+    let arguments = Arguments::parse();
     let config = Config::from_env()?;
     let runtime = Builder::new_current_thread()
         .max_blocking_threads(4)
         .enable_all()
         .build()?;
 
-    runtime.block_on(run(config))?;
+    runtime.block_on(async move {
+        let state = AppState::open(config)?;
+        match arguments.command.unwrap_or(Command::Serve) {
+            Command::Serve => run(state).await.map_err(Box::<dyn Error>::from),
+            command => litecloud_server::cli::run(state, command)
+                .await
+                .map_err(Box::<dyn Error>::from),
+        }
+    })?;
     Ok(())
 }
 
-async fn run(config: Config) -> io::Result<()> {
-    if let Some(path) = &config.web_dir {
+async fn run(state: AppState) -> io::Result<()> {
+    if let Some(path) = &state.config.web_dir {
         let index_path = path.join("index.html");
         let metadata = tokio::fs::metadata(&index_path).await.map_err(|error| {
             io::Error::new(
@@ -46,10 +60,10 @@ async fn run(config: Config) -> io::Result<()> {
         }
     }
 
-    let listener = TcpListener::bind(config.listen_addr).await?;
+    let listener = TcpListener::bind(state.config.listen_addr).await?;
     info!(address = %listener.local_addr()?, "LiteCloud listening");
 
-    axum::serve(listener, app(config.web_dir))
+    axum::serve(listener, app(state))
         .with_graceful_shutdown(shutdown_signal())
         .await
 }

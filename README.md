@@ -1,132 +1,149 @@
 # LiteCloud
 
-Un stockage de fichiers personnel pour un petit serveur et une dizaine
-d'utilisateurs, avec une compatibilité ciblée avec les clients Nextcloud.
+Un stockage personnel pour un petit serveur de 1 Go de RAM et une dizaine
+d'utilisateurs. Rust, SQLite et des fichiers ordinaires sur disque ; frontend
+statique en Preact/TypeScript. Aucun Redis, MySQL ou processus Node en
+production.
 
-**État : socle de développement.** L'interface communique avec le backend.
-L'authentification, le stockage et WebDAV ne sont pas encore implémentés. Cette
-version ne peut pas remplacer une instance Nextcloud.
+**État : première version fonctionnelle, à valider avec les clients réels.** Le
+web et WebDAV utilisent les mêmes opérations et contrôles d'accès. La
+compatibilité cible les opérations courantes des applications Nextcloud, pas
+l'ensemble de ses fonctionnalités.
 
-## Choix de départ
+## Fonctions disponibles
 
-- **Backend : Rust + Axum/Tokio**, un seul processus, une boucle asynchrone et
-  quatre threads de travail bloquant au maximum.
-- **Frontend : TypeScript + Vite + Preact**, CSS natif, sans bibliothèque de
-  composants pour l'instant. Pas de rendu côté serveur.
-- **Stockage prévu : fichiers sur disque et SQLite pour les métadonnées.**
-  Aucune dépendance à MySQL, Redis ou Docker. SQLite sera ajouté avec le
-  stockage.
-- **Production : binaire Rust et frontend statique.** Node sert uniquement au
-  développement et à la compilation du frontend.
+- Comptes locaux créés par l'administrateur en ligne de commande, mots de passe
+  Argon2id, connexion web et sessions révocables de 24 heures.
+- Dossiers, liste, upload, téléchargement avec reprise HTTP, renommage,
+  déplacement et copie de fichiers ou dossiers.
+- Corbeille avec restauration et suppression définitive confirmée dans le web.
+  Les versions remplacées sont également conservées dans la corbeille.
+- Jetons d'application indépendants et révocables, Login Flow v2 Nextcloud,
+  découverte `/status.php`, capacités OCS et informations utilisateur.
+- WebDAV et téléversements découpés v2, y compris la liste et la suppression de
+  fragments pour reprendre un envoi.
+- SQLite avec migrations, index reconstructible depuis les fichiers et
+  export/import des identités LiteCloud. L'import Nextcloud reste à développer.
 
-Rust facilite le contrôle des allocations, mais ne garantit pas une faible
-consommation mémoire à lui seul. Les transferts en streaming, la concurrence
-bornée et les mesures sur le serveur cible guideront la suite.
+## Premier démarrage local
 
-## Démarrage
+Prérequis : Rust 1.99.1 avec rustfmt/Clippy, Node 24.15+ (24.x), npm 11.x. Les
+versions et dépendances sont verrouillées. Les commandes npm utilisent
+automatiquement le Rust local de `.tools`, sinon celui du `PATH`. Voir le
+[guide Windows](docs/development.md) si nécessaire.
 
-Prérequis : Rust **1.99.1** avec rustfmt et Clippy, Node **24.15+ (24.x)** et
-npm **11.x**. Les versions Rust et Volta sont déclarées dans le dépôt ; les
-dépendances sont verrouillées par `Cargo.lock` et `package-lock.json`.
-
-Sur Windows, suivre d'abord le [guide d'installation](docs/development.md).
-
-À la racine du dépôt :
+Depuis la racine, **avant de démarrer le backend** :
 
 ```sh
 npm ci
+npm run user:add -- alice
 ```
 
-Les commandes npm utilisent automatiquement le Rust local de `.tools` s'il est
-présent, sinon celui du `PATH`. Aucune variable d'environnement à préparer.
+Choisir un mot de passe de 15 caractères minimum, saisi sans affichage. Aucun
+compte ni mot de passe par défaut n'est créé. Le quota initial est de 10 Gio ;
+`npm run user:add -- bob --quota-gib 20` permet de le choisir.
 
-Dans un premier terminal :
+Pour essayer le frontend compilé et le backend ensemble :
+
+```sh
+npm run build
+npm run preview
+```
+
+Ouvrir <http://127.0.0.1:8080> et se connecter. Les données restent dans
+`data/`, ignoré par Git. Aucun réglage d'environnement n'est nécessaire pour cet
+essai.
+
+Pour développer avec rechargement du frontend, dans deux terminaux :
 
 ```sh
 npm run dev:server
 ```
 
-Dans un second terminal :
-
 ```sh
 npm run dev
 ```
 
-Ouvrir <http://127.0.0.1:5173>. Le serveur écoute sur <http://127.0.0.1:8080>.
-Vite relaie `/api` et `/healthz` vers le backend ; aucun CORS n'est nécessaire.
-Après une modification Rust, relancer le backend.
+Ouvrir <http://127.0.0.1:5173>. Relancer le backend après une modification Rust.
+Vite relaie aussi les routes Nextcloud vers le backend. Arrêter `preview` avant
+de lancer le backend de développement pour libérer le port 8080.
+
+## Administration
+
+Les commandes d'administration utilisent le même stockage et exigent que
+l'instance soit arrêtée. Le verrou évite les écritures concurrentes non
+coordonnées.
+
+```sh
+npm run user:password -- alice
+npm run cargo -- run --locked -p litecloud-server -- users list
+npm run cargo -- run --locked -p litecloud-server -- users disable alice
+npm run cargo -- run --locked -p litecloud-server -- reindex alice
+```
+
+Le remplacement d'un mot de passe révoque les sessions et les appareils du
+compte. En production, utiliser directement le binaire, par exemple
+`litecloud-server users add alice`. Node et Cargo ne sont pas nécessaires.
+
+## Vérifications
 
 ```sh
 npm run check
 npm run build
 ```
 
-`check` vérifie le formatage, ESLint, TypeScript, les tests des scripts et du
-frontend, Clippy et les tests Rust. `build` produit le frontend et le binaire
-optimisé.
-
-## Structure
-
-```text
-server/               backend Rust, configuration et routes HTTP
-server/tests/         tests HTTP sans serveur réseau
-frontend/             application Preact/TypeScript et configuration Vite
-docs/                 installation, architecture et compatibilité visée
-scripts/              lancement de Cargo avec l'environnement Rust adapté
-.github/workflows/    contrôles de qualité
-```
-
-## API disponible
-
-| Requête              | Réponse                                  |
-| -------------------- | ---------------------------------------- |
-| `GET /healthz`       | `{"status":"ok"}`                        |
-| `GET /api/v1/server` | `{"name":"LiteCloud","version":"0.1.0"}` |
-
-`/healthz` indique seulement que le processus répond. Il ne vérifie pas encore
-de stockage. Les routes Nextcloud et WebDAV renvoient actuellement `404`.
-
-## Exécution sans Vite
-
-Après `npm run build`, dans PowerShell :
-
-```powershell
-$env:LITECLOUD_WEB_DIR = 'frontend/dist'
-.\target\release\litecloud-server.exe
-```
-
-Sous Linux, avec un binaire **compilé pour Linux** :
-
-```sh
-LITECLOUD_WEB_DIR=frontend/dist ./target/release/litecloud-server
-```
-
-Le backend sert alors l'interface sur <http://127.0.0.1:8080>. Node n'est pas
-requis sur le serveur. Les chemins inconnus restent des `404` ; aucun routeur
-SPA n'est encore configuré.
+Les scénarios d'intégration couvrent les parcours fichiers, l'isolation entre
+comptes, CSRF, les chemins, les limites, les sessions, le Login Flow v2 et
+WebDAV. La CI contrôle Linux et Windows et prépare un paquet Linux avec le
+frontend. Une validation avec les versions réelles des applications Nextcloud
+reste requise.
 
 ## Configuration
 
-| Variable            | Valeur par défaut       | Rôle                           |
-| ------------------- | ----------------------- | ------------------------------ |
-| `LITECLOUD_LISTEN`  | `127.0.0.1:8080`        | Adresse IP et port HTTP        |
-| `LITECLOUD_WEB_DIR` | non définie             | Répertoire du frontend compilé |
-| `RUST_LOG`          | `litecloud_server=info` | Filtre des journaux `tracing`  |
+| Variable                     | Rôle                                                   |
+| ---------------------------- | ------------------------------------------------------ |
+| `LITECLOUD_DATA_DIR`         | Stockage privé, `data` par défaut                      |
+| `LITECLOUD_LISTEN`           | HTTP sur loopback, `127.0.0.1:8080` par défaut         |
+| `LITECLOUD_WEB_DIR`          | Frontend compilé ; non défini en développement Vite    |
+| `LITECLOUD_PUBLIC_URL`       | Origine exacte du navigateur et des clients            |
+| `LITECLOUD_MAX_UPLOAD_BYTES` | Limite par fichier, 1073741824 par défaut              |
+| `RUST_LOG`                   | Filtre de journaux, `litecloud_server=info` par défaut |
 
-Les chemins relatifs partent du répertoire courant. Si `LITECLOUD_WEB_DIR` est
-défini, `index.html` doit exister, sinon le démarrage échoue avec une erreur
-explicite. Le serveur ne charge pas automatiquement de fichier `.env`.
+Sans URL explicite, l'origine est `http://127.0.0.1:5173` en développement Vite,
+ou l'adresse d'écoute si le backend sert le frontend. `preview` configure le
+répertoire du frontend pour son processus uniquement.
 
-L'écoute reste locale par défaut. L'accès distant, HTTPS et l'authentification
-seront traités avant une utilisation avec de vrais fichiers.
+Les chemins relatifs partent du répertoire courant. Aucun fichier `.env` n'est
+chargé automatiquement. Les répertoires des fichiers privés et du frontend
+doivent être séparés ; leurs imbrications sont refusées.
 
-## Suite du projet
+## Client Nextcloud et hébergement
 
-1. Comptes locaux, authentification et isolation du stockage par utilisateur.
-2. Fichiers sur disque, SQLite, transferts en streaming et limites de
-   concurrence.
-3. WebDAV de base, puis découverte et authentification des clients Nextcloud.
-4. Validation avec les clients réels et mesures RAM sur le petit serveur.
+Le serveur HTTP écoute exclusivement en local. L'accès distant passe par un
+reverse proxy HTTPS et exige `LITECLOUD_PUBLIC_URL=https://votre-domaine`.
+L'application Nextcloud reçoit un jeton d'appareil après connexion et
+autorisation dans le navigateur. Le mot de passe principal n'est pas accepté en
+Basic Auth.
 
-Voir les [choix d'architecture](docs/architecture.md) et le
-[périmètre de compatibilité](docs/nextcloud-compatibility.md).
+Voir le [déploiement Linux](docs/deployment.md), le
+[périmètre Nextcloud](docs/nextcloud-compatibility.md) et les
+[choix d'architecture et de sécurité](docs/architecture.md).
+
+## Limites de cette version
+
+- Pas de partages publics, CalDAV/CardDAV, fédération, chiffrement applicatif,
+  prévisualisations serveur, Login Flow v1 ou intégration d'un annuaire externe.
+- Les propriétés WebDAV personnalisées sont en lecture seule. Pas de verrous DAV
+  ni de protocole de synchronisation différentiel `REPORT`.
+- Réponses limitées à 2000 entrées par dossier/corbeille, profondeur de 32
+  niveaux, et réponse XML de 4 Mio maximum. Les limites sont signalées, jamais
+  tronquées.
+- Les fichiers, archives et fragments temporaires comptent dans le quota. Un
+  assemblage découpé requiert de la marge pour les fragments et le fichier
+  final.
+- L'index se reconstruit ; les comptes et leurs accès exigent une sauvegarde ou
+  un export. Une perte des identifiants de fichiers peut entraîner une
+  resynchronisation.
+- La RAM doit encore être mesurée sur le serveur Linux cible et avec son volume
+  de fichiers. Le bon fonctionnement du protocole ne vaut pas validation de
+  chaque version d'application Nextcloud.

@@ -1,0 +1,301 @@
+use crate::{
+    auth,
+    database::User,
+    error::{AppError, Result},
+    files,
+    security::{hash_password, validate_username},
+    state::AppState,
+};
+use clap::{Parser, Subcommand};
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{self, BufRead, Read},
+    path::PathBuf,
+};
+use zeroize::Zeroizing;
+
+#[derive(Parser)]
+#[command(
+    name = "litecloud-server",
+    version,
+    about = "Stockage personnel et serveur WebDAV"
+)]
+pub struct Arguments {
+    #[command(subcommand)]
+    pub command: Option<Command>,
+}
+#[derive(Subcommand)]
+pub enum Command {
+    Serve,
+    Users {
+        #[command(subcommand)]
+        command: UserCommand,
+    },
+    Reindex {
+        username: String,
+    },
+}
+#[derive(Subcommand)]
+pub enum UserCommand {
+    Add {
+        username: String,
+        #[arg(long, default_value_t = 10)]
+        quota_gib: u64,
+        #[arg(long)]
+        password_stdin: bool,
+    },
+    Password {
+        username: String,
+        #[arg(long)]
+        password_stdin: bool,
+    },
+    Disable {
+        username: String,
+    },
+    List,
+    Export {
+        #[arg(long)]
+        output: Option<PathBuf>,
+    },
+    RevokeAll,
+    Import {
+        manifest: PathBuf,
+    },
+}
+#[derive(Serialize, Deserialize)]
+struct Manifest {
+    version: u32,
+    users: Vec<UserRecord>,
+}
+#[derive(Serialize, Deserialize)]
+struct UserRecord {
+    id: String,
+    username: String,
+    quota: u64,
+}
+
+pub async fn run(state: AppState, command: Command) -> Result<()> {
+    match command {
+        Command::Serve => unreachable!("server handled by main"),
+        Command::Users { command } => users(&state, command).await,
+        Command::Reindex { username } => {
+            let (user, _) = state
+                .db
+                .user_by_name(username)
+                .await?
+                .ok_or_else(|| AppError::bad_request("Utilisateur actif introuvable."))?;
+            let mut pending = vec![String::new()];
+            let mut count = 0usize;
+            while let Some(path) = pending.pop() {
+                files::inspect(&state, &user, &path).await?;
+                files::touch(&state, &user, &path, true).await?;
+                for entry in files::list(&state, &user, &path).await? {
+                    count += 1;
+                    if entry.disk.is_directory {
+                        pending.push(entry.disk.path);
+                    }
+                    if pending.len() > 10000 {
+                        return Err(AppError::bad_request("Trop de dossiers en attente."));
+                    }
+                }
+            }
+            println!("{count} entrées réindexées.");
+            Ok(())
+        }
+    }
+}
+
+async fn users(state: &AppState, command: UserCommand) -> Result<()> {
+    match command {
+        UserCommand::Add {
+            username,
+            quota_gib,
+            password_stdin,
+        } => {
+            let quota = quota_gib
+                .checked_mul(1 << 30)
+                .ok_or_else(|| AppError::bad_request("Quota trop grand."))?;
+            let user = state
+                .create_user(username, read_password(password_stdin)?, quota)
+                .await?;
+            println!("Compte {} créé.", user.username);
+        }
+        UserCommand::Password {
+            username,
+            password_stdin,
+        } => {
+            let id = state
+                .db
+                .call(move |db| {
+                    Ok(db.query_row(
+                        "SELECT id FROM users WHERE username = ?1",
+                        [username],
+                        |row| row.get::<_, String>(0),
+                    )?)
+                })
+                .await?;
+            let password = read_password(password_stdin)?;
+            let salt = state.random()?;
+            let hash =
+                files::blocking(&state.filesystem, move || hash_password(&password, &salt)).await?;
+            auth::replace_password(state, id.clone(), None, hash).await?;
+            state
+                .db
+                .call(move |db| {
+                    db.execute("UPDATE users SET enabled = 1 WHERE id = ?1", [id])?;
+                    Ok(())
+                })
+                .await?;
+            println!("Mot de passe remplacé ; sessions et appareils révoqués. Compte activé.");
+        }
+        UserCommand::Disable { username } => {
+            state
+                .db
+                .call(move |db| {
+                    let transaction = db.transaction()?;
+                    let id: String = transaction.query_row(
+                        "SELECT id FROM users WHERE username = ?1",
+                        [username],
+                        |row| row.get(0),
+                    )?;
+                    transaction.execute("UPDATE users SET enabled = 0 WHERE id = ?1", [&id])?;
+                    transaction.execute("DELETE FROM sessions WHERE user_id = ?1", [&id])?;
+                    transaction.execute("DELETE FROM app_tokens WHERE user_id = ?1", [&id])?;
+                    transaction.execute("DELETE FROM login_flows WHERE user_id = ?1", [&id])?;
+                    transaction.commit()?;
+                    Ok(())
+                })
+                .await?;
+            println!("Compte désactivé ; fichiers conservés.");
+        }
+        UserCommand::List => {
+            let users = state
+                .db
+                .call(|db| {
+                    Ok(db
+                        .prepare("SELECT username, enabled FROM users ORDER BY username")?
+                        .query_map([], |row| {
+                            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+                        })?
+                        .collect::<rusqlite::Result<Vec<_>>>()?)
+                })
+                .await?;
+            for (username, enabled) in users {
+                let status = if enabled { "actif" } else { "inactif" };
+                println!("{username}\t{status}");
+            }
+        }
+        UserCommand::Export { output } => {
+            let users = state
+                .db
+                .users()
+                .await?
+                .into_iter()
+                .map(
+                    |User {
+                         id,
+                         username,
+                         quota,
+                     }| UserRecord {
+                        id,
+                        username,
+                        quota,
+                    },
+                )
+                .collect();
+            let manifest = Manifest { version: 1, users };
+            if let Some(path) = output {
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let file = options.open(path)?;
+                serde_json::to_writer_pretty(&file, &manifest).map_err(|_| AppError::internal())?;
+                file.sync_all()?;
+                println!("Identités exportées sans mot de passe ni jeton.");
+            } else {
+                serde_json::to_writer_pretty(io::stdout().lock(), &manifest)
+                    .map_err(|_| AppError::internal())?;
+                println!();
+            }
+        }
+        UserCommand::RevokeAll => {
+            state
+                .db
+                .call(|db| {
+                    let transaction = db.transaction()?;
+                    transaction.execute_batch(
+                        "DELETE FROM sessions; DELETE FROM app_tokens; DELETE FROM login_flows;",
+                    )?;
+                    transaction.commit()?;
+                    Ok(())
+                })
+                .await?;
+            println!("Toutes les sessions et tous les appareils ont été révoqués.");
+        }
+        UserCommand::Import { manifest } => import_users(state, manifest).await?,
+    }
+    Ok(())
+}
+
+fn read_password(stdin: bool) -> Result<Zeroizing<String>> {
+    if stdin {
+        let mut password = Zeroizing::new(String::new());
+        io::stdin().lock().take(1026).read_line(&mut password)?;
+        while password.ends_with(['\r', '\n']) {
+            password.pop();
+        }
+        return Ok(password);
+    }
+    let password = Zeroizing::new(rpassword::prompt_password(
+        "Mot de passe (15 caractères minimum) : ",
+    )?);
+    let confirmation = Zeroizing::new(rpassword::prompt_password("Confirmer : ")?);
+    if *password != *confirmation {
+        return Err(AppError::bad_request("Les mots de passe diffèrent."));
+    }
+    Ok(password)
+}
+
+async fn import_users(state: &AppState, path: PathBuf) -> Result<()> {
+    let manifest: Manifest = serde_json::from_reader(std::fs::File::open(path)?.take(1_048_576))
+        .map_err(|_| AppError::bad_request("Manifeste invalide."))?;
+    if manifest.version != 1 || manifest.users.len() > 1000 {
+        return Err(AppError::bad_request(
+            "Version ou taille de manifeste non prise en charge.",
+        ));
+    }
+    let storage = state.storage.clone();
+    let now = state.now();
+    state
+        .db
+        .call(move |db| {
+            let transaction = db.transaction()?;
+            for user in manifest.users {
+                validate_username(&user.username)?;
+                if !crate::storage::valid_id(&user.id)
+                    || user.quota == 0
+                    || user.quota > i64::MAX as u64
+                {
+                    return Err(AppError::bad_request("Identité ou quota invalide."));
+                }
+                storage.user(&user.id)?;
+                transaction.execute(
+                    "INSERT INTO users(id, username, quota, password_hash, enabled, created_at)
+                 VALUES (?1, ?2, ?3, '', 0, ?4)",
+                    params![user.id, user.username, user.quota as i64, now],
+                )?;
+            }
+            transaction.commit()?;
+            Ok(())
+        })
+        .await?;
+    println!(
+        "Comptes importés inactifs. Utilisez users password pour attribuer de nouveaux accès."
+    );
+    Ok(())
+}

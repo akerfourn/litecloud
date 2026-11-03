@@ -1,91 +1,175 @@
-# Architecture de départ
+# Architecture et sécurité
 
 ## Objectif
 
-Servir les fichiers d'une famille, avec une cible minimale de dix comptes, sur
-un serveur ancien disposant de 1 Go de RAM. La simplicité d'exploitation et une
-consommation mémoire maîtrisée priment sur les fonctionnalités collaboratives.
+Un cloud personnel pour une dizaine de comptes sur un serveur ancien avec 1 Go
+de RAM. Un processus Rust, un fichier SQLite et des fichiers ordinaires sur
+disque. Le schéma SQL est propre à LiteCloud ; seules les API sont adaptées à
+Nextcloud.
 
-Le nombre de comptes n'est pas une limite codée. La charge réelle dépendra des
-transferts simultanés, du nombre de fichiers et des opérations de
-synchronisation.
-
-## Décisions initiales
-
-| Sujet         | Décision                                                | Conséquence                                             |
-| ------------- | ------------------------------------------------------- | ------------------------------------------------------- |
-| Serveur HTTP  | Rust, Axum et Tokio                                     | Écosystème HTTP éprouvé, contrôle des allocations       |
-| Exécution     | Une boucle asynchrone, pool bloquant limité à 4 threads | Peu de threads au repos ; ne pas bloquer la boucle HTTP |
-| Métadonnées   | SQLite, à ajouter avec le stockage                      | Pas de processus de base de données séparé              |
-| Contenu       | Fichiers sur disque, à implémenter                      | Pas de BLOB géant en mémoire ou en base                 |
-| Frontend      | Preact, TypeScript, Vite, CSS natif                     | Assets statiques, aucune exécution Node en production   |
-| API           | API native et adaptation WebDAV/OCS séparées            | La compatibilité ne dicte pas tout le modèle interne    |
-| Configuration | Variables d'environnement explicites                    | Démarrage simple, valeurs invalides refusées            |
-
-Preact est un choix initial réversible. Il évite d'introduire une grosse
-bibliothèque de composants avant de connaître les besoins. React apporterait un
-écosystème plus large ; Svelte serait aussi possible mais introduirait une autre
-syntaxe de composants. Ce choix agit surtout sur le navigateur, pas sur la RAM
-du serveur.
-
-SQLite n'est pas encore une dépendance. Son intégration devra choisir un accès
-borné aux connexions et exécuter les requêtes bloquantes hors de la boucle HTTP.
-Il n'y a pas de cache Redis ni de service de recherche ou de prévisualisation.
-
-## Frontières à conserver lors de l'ajout du stockage
+## Organisation
 
 ```text
-Interface web ─────── API native ───────┐
-                                      ├── Opérations de fichiers
-Client Nextcloud ─── WebDAV / OCS ──────┘      ├── Disque : contenu
-                                             └── SQLite : métadonnées
+Interface Preact ── API native ────┐
+                                 ├── files : opérations et index
+Client Nextcloud ── WebDAV/OCS ────┘      ├── cap-std : contenu confiné
+                                        └── SQLite : comptes et métadonnées
 ```
 
-Les deux API devront appeler les mêmes opérations métier : autorisation, quota,
-lecture, écriture, déplacement. Le décodage XML WebDAV et les réponses OCS
-restent aux frontières HTTP. Le code actuel n'introduit pas de couches vides
-pour anticiper ces modules.
+`auth` gère sessions et appareils ; `files` porte les mêmes opérations pour le
+web et WebDAV ; `storage` encapsule les accès aux répertoires. Les adaptateurs
+HTTP n'utilisent jamais un identifiant utilisateur fourni par le client comme
+autorité.
 
-## Garde-fous mémoire à implémenter
+L'interface est statique. Le navigateur trie, filtre et prépare les envois ; une
+file séquentielle limite les pointes de charge. Aucun polling continu, rendu
+Node, préchargement récursif, cache Redis ou génération serveur de miniatures.
+Les tailles, quotas, chemins et droits sont toujours vérifiés côté serveur.
 
-- Transférer les fichiers en streaming avec des tampons de taille bornée.
-- Limiter explicitement les transferts et les calculs coûteux simultanés ; un
-  pool de quatre threads ne borne pas la mémoire des requêtes en attente.
-- Borner les listes de fichiers et les réponses `PROPFIND`, notamment `Depth`.
-- Éviter les caches globaux non bornés et les tâches de fond systématiques.
-- Borner la concurrence du hachage des mots de passe : sa mémoire par opération
-  doit être comptée dans le budget.
-- Rester sur une architecture CPU générique ; ne pas compiler avec
-  `target-cpu=native` pour un binaire destiné à une autre machine de 2010.
+## Persistance
 
-Cibles **provisoires, non mesurées** : moins de 64 Mio de RSS au repos, et moins
-de 128 Mio avec deux transferts simultanés de fichiers de 1 Gio. Ces cibles
-devront être validées sur le serveur, en distinguant RSS du processus, mémoire
-des services annexes et cache disque du système. Aucun chiffre de performance
-n'est annoncé par ce socle.
+```text
+data/
+  litecloud.sqlite3           comptes, vérificateurs, sessions, appareils, index
+  .instance.lock             verrou exclusif du processus
+  users/<identifiant-stable>/
+    files/                   fichiers accessibles à cet utilisateur
+    trash/                   objets archivés et manifestes de restauration
+    temporary/               écritures non publiées
+    chunks/                  envois WebDAV découpés, conservés pour reprise
+```
 
-## Intégrité et sécurité avant usage réel
+L'identifiant du répertoire est aléatoire et indépendant du nom de connexion.
+Les fichiers restent lisibles sans SQLite. Les données privées ne sont jamais
+servies par le serveur de frontend statique.
 
-Le stockage devra isoler les utilisateurs, refuser les traversées de chemins et
-traiter les liens symboliques explicitement. Une écriture devra utiliser un
-fichier temporaire puis un remplacement atomique, avec une stratégie cohérente
-entre fichier et transaction SQLite, y compris en cas d'arrêt brutal.
+SQLite est embarqué, avec migrations versionnées, clés étrangères, WAL,
+`synchronous=FULL` et requêtes paramétrées. Une connexion protégée par mutex est
+utilisée hors de la boucle HTTP. Les lectures de métadonnées inchangées ne
+réécrivent pas l'index.
 
-Les comptes locaux et jetons d'application devront être révocables. Les mots de
-passe seront hachés avec un algorithme adapté et une concurrence bornée. Les
-journaux ne devront pas exposer de mots de passe, jetons ou noms de fichiers
-privés.
+Les écritures sont d'abord reçues dans un fichier temporaire, avec vérification
+du nombre d'octets, synchronisation disque, puis renommage sur le même système
+de fichiers. Les remplacements conservent l'ancien contenu dans la corbeille.
+Les copies sont préparées avant publication ; les suppressions courantes sont
+des déplacements en corbeille. La restauration refuse d'écraser un fichier
+existant.
 
-Le socle écoute uniquement en local et ne contient aucune route de fichiers. Une
-utilisation distante exigera HTTPS et une authentification opérationnelle.
+Les ETag sont invalidés durablement avant les mutations : une interruption peut
+forcer une nouvelle lecture, mais ne doit pas masquer une modification publiée.
+Les répertoires sont synchronisés sous Unix. Les écritures disque et SQLite ne
+constituent pas une transaction distribuée : l'index est réconcilié depuis le
+disque et peut nécessiter une resynchronisation après récupération. Les
+opérations de mutation engagées conservent leur verrou même si le client se
+déconnecte.
 
-La sauvegarde devra couvrir **les fichiers et les métadonnées SQLite**, avec une
-procédure de restauration testée. Copier une base ouverte sans sa stratégie de
-sauvegarde n'est pas une procédure suffisante.
+Au redémarrage, les fichiers temporaires non publiés sont nettoyés. Les
+fragments WebDAV restent disponibles jusqu'à expiration ; les collections
+expirées sont nettoyées lors de l'ouverture d'un nouvel envoi.
 
-## Livraison visée
+## Authentification et isolation
 
-Un binaire Linux et un répertoire de frontend compilé, derrière un reverse proxy
-HTTPS si l'accès est distant. Rust, Node, npm et Vite ne seront pas nécessaires
-à l'exécution. L'unité systemd, les sauvegardes et le packaging seront ajoutés
-quand le stockage sera utilisable, sans imposer Docker pour démarrer.
+- Comptes créés depuis une commande locale, sans inscription publique ni mot de
+  passe par défaut. Mots de passe de 15 caractères minimum, maximum 1024 octets.
+- Argon2id avec les paramètres natifs de la bibliothèque retenue : 19 Mio, deux
+  passes, un degré de parallélisme. Un seul calcul de mot de passe à la fois et
+  une limite globale de 30 tentatives de connexion par minute.
+- Aléa cryptographique du système, sans secours prévisible. Sessions et jetons
+  d'application aléatoires de 256 bits ; seule leur empreinte SHA-256 est en
+  base.
+- Cookies HttpOnly, SameSite=Lax et Secure sous HTTPS, préfixe `__Host-` sous
+  HTTPS, expiration fixe à 24 heures. Pas de jeton dans le stockage web du
+  navigateur.
+- Mutations web protégées par origine exacte et en-tête personnalisé, y compris
+  la connexion et l'autorisation d'un appareil. Aucun CORS permissif.
+- Login Flow v2 : demande valable 20 minutes, autorisation explicite, remise du
+  jeton une seule fois pendant cinq minutes. Jetons d'appareil indépendants,
+  révocables et limités à 20 par compte. Mot de passe principal refusé en
+  WebDAV.
+- Changer un mot de passe révoque sessions et appareils. Les écritures de
+  fichiers revérifient l'accès avant publication ; les téléchargements déjà
+  ouverts ne peuvent pas être rappelés.
+- Chemins relatifs validés, noms réservés Windows et séparateurs ambigus
+  refusés. Liens symboliques et fichiers spéciaux refusés. Les capacités de
+  répertoire `cap-std` confinent les opérations au répertoire de l'utilisateur,
+  y compris pendant la résolution des chemins.
+- Téléchargements en pièce jointe, type générique et `nosniff`. La page web
+  utilise une CSP restrictive, une interdiction d'iframe et aucune ressource
+  externe.
+- Sous Unix, le répertoire de données doit être privé (`0700`). Windows reste
+  adapté aux essais ; les ACL du répertoire doivent être gérées par l'opérateur.
+
+Le modèle suppose un stockage local géré exclusivement par LiteCloud, un compte
+système dédié et un administrateur de confiance. Ne pas partager ce répertoire
+en écriture avec Nextcloud ou un autre service pendant l'exécution. Le contenu
+n'est pas chiffré par l'application au repos.
+
+## Budget de ressources
+
+- Une boucle asynchrone, quatre threads bloquants maximum.
+- Huit travaux de stockage et huit mutations en attente maximum. Les budgets
+  restent réservés tant que le travail ou son nettoyage continue, même après
+  l'annulation de la requête HTTP.
+- Seize requêtes actives, deux envois et huit téléchargements simultanés
+  maximum.
+- Deux réponses `PROPFIND` simultanées, XML entrant limité à 64 Kio, sortant à 4
+  Mio, entités DTD interdites et nombre de nœuds/propriétés borné.
+- JSON/formulaires limités à 16 Kio. Lecture des petites requêtes bornée dans le
+  temps ; uploads limités à une heure, avec 30 secondes maximum sans réception.
+- Taille de fichier par défaut : 1 Gio. Les quotas prennent en compte contenu,
+  corbeille, fragments et fichiers en préparation. Contrôle réel sur disque
+  avant publication ; le cache de quota d'affichage n'est pas une autorité
+  d'écriture.
+- Inventaires bornés, profondeur de 32 niveaux, 2000 entrées par réponse et
+  100000 objets par inventaire utilisateur. Les noms sont limités à 255 octets,
+  les chemins à 1024 octets. Pas de cache global de contenu.
+
+Le calcul réel des quotas parcourt les métadonnées du disque : ce choix évite un
+sous-comptage lors de la reconstruction mais peut coûter cher sur de grands
+arbres. Une comptabilité incrémentale reconstructible sera une optimisation
+ultérieure, après mesure, sans déplacer cette autorité vers le navigateur.
+
+Cibles provisoires, à confirmer sur Linux : RSS inférieur à 64 Mio au repos et
+128 Mio avec deux transferts. Ne pas confondre RSS, cache disque du système et
+consommation du reverse proxy. Le binaire doit cibler une architecture
+générique, sans `target-cpu=native` pour un autre CPU.
+
+## Sauvegarde et reconstruction
+
+Sauvegarder le répertoire entier, SQLite et ses fichiers associés compris. Une
+copie hors ligne après arrêt propre est le chemin le plus simple pour cette
+version. Les exports d'identités ne remplacent pas une sauvegarde complète.
+
+`users export` produit un manifeste versionné des identifiants, noms et quotas,
+sans mots de passe ni jetons. `users import` réassocie des répertoires existants
+et crée des comptes inactifs. `users password` leur attribue de nouveaux accès.
+`reindex` reconstruit les métadonnées à partir des fichiers. Le format de ces
+commandes est indépendant du schéma SQLite.
+
+Une base complète permet de retrouver les vérificateurs natifs. Les fichiers
+seuls ne permettent pas de reconstruire les mots de passe, les droits
+historiques ou tous les identifiants de synchronisation. Une récupération
+partielle peut imposer une nouvelle synchronisation des clients. L'import de
+données Nextcloud et la vérification de ses anciennes empreintes ne sont pas
+encore implémentés.
+
+## Dépendances ajoutées
+
+- `rusqlite` avec SQLite embarqué : pas d'installation ou de daemon de base
+  séparé.
+- `cap-std` : confinement par des handles de répertoires plutôt qu'une simple
+  comparaison de chaînes de chemins, vulnérable aux courses de résolution.
+- `same-file` : détection des alias désignant un même objet, notamment sur les
+  systèmes de fichiers Windows insensibles à la casse, avant déplacement ou
+  copie.
+- `argon2`, `getrandom`, `sha2`, `zeroize` : primitives éprouvées pour les mots
+  de passe, les secrets et leurs empreintes, sans cryptographie maison.
+- `roxmltree` : analyse XML bornée pour WebDAV, avec DTD désactivées.
+- `url`, `percent-encoding`, `base64`, `httpdate`, `mime_guess` : traitement
+  explicite des formats nécessaires aux protocoles, sans parseur HTTP bricolé.
+- `clap` et `rpassword` : administration locale et saisie masquée des mots de
+  passe.
+
+Références :
+[OWASP, stockage des mots de passe](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html),
+[confinement cap-std](https://docs.rs/cap-std/latest/cap_std/fs/struct.Dir.html).
