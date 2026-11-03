@@ -1,0 +1,41 @@
+{
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.14.0",
+    "globals": "17.14.0",
+    "prettier": "3.9.10",
+    "typescript-eslint": "8.72.1"
+  },
+  "engines": {
+    "node": ">=24.15.0 <25",
+    "npm": ">=11 <12"
+  },
+  "name": "litecloud",
+  "overrides": {
+    "minimatch": "11.0.1"
+  },
+  "private": true,
+  "scripts": {
+    "build": "npm run build:web && npm run build:server",
+    "build:server": "cargo build --release --locked -p litecloud-server",
+    "build:web": "npm run build --workspace @litecloud/web",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run check:server",
+    "check:server": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked",
+    "dev": "npm run dev --workspace @litecloud/web",
+    "dev:server": "cargo run --locked -p litecloud-server",
+    "format": "prettier --write . && cargo fmt --all",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings 0",
+    "test": "npm run test --workspace @litecloud/web",
+    "typecheck": "npm run typecheck --workspace @litecloud/web"
+  },
+  "type": "module",
+  "version": "0.1.0",
+  "volta": {
+    "node": "24.15.0",
+    "npm": "11.12.1"
+  },
+  "workspaces": [
+    "frontend"
+  ]
+}
