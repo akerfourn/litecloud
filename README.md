@@ -37,6 +37,9 @@ Sur Windows, suivre d'abord le [guide d'installation](docs/development.md).
 npm ci
 ```
 
+Les commandes npm utilisent automatiquement le Rust local de `.tools` s'il est
+présent, sinon celui du `PATH`. Aucune variable d'environnement à préparer.
+
 Dans un premier terminal :
 
 ```sh
@@ -58,8 +61,9 @@ npm run check
 npm run build
 ```
 
-`check` vérifie le formatage, ESLint, TypeScript, les tests frontend, Clippy et
-les tests Rust. `build` produit le frontend et le binaire optimisé.
+`check` vérifie le formatage, ESLint, TypeScript, les tests des scripts et du
+frontend, Clippy et les tests Rust. `build` produit le frontend et le binaire
+optimisé.
 
 ## Structure
 
@@ -68,6 +72,7 @@ server/               backend Rust, configuration et routes HTTP
 server/tests/         tests HTTP sans serveur réseau
 frontend/             application Preact/TypeScript et configuration Vite
 docs/                 installation, architecture et compatibilité visée
+scripts/              lancement de Cargo avec l'environnement Rust adapté
 .github/workflows/    contrôles de qualité
 ```
 
