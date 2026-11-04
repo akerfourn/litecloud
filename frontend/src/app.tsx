@@ -1,50 +1,56 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState, useErrorBoundary } from 'preact/hooks';
-import { api, errorMessage, formatSize, HttpError, post, type User } from './api';
+import { api, errorMessage, HttpError, post, type User } from './api';
 import { FileBrowser } from './file-browser';
 import { Login } from './login';
 import { SecurityPanel } from './security-panel';
 import { Trash } from './trash';
 import { Approval } from './approval';
-import { useUploads, type UploadJob } from './uploads';
+import { useUploads } from './uploads';
+import { useTheme } from './preferences';
+import { Brand } from './icons';
+import { ThemeButton, Workspace, type WorkspaceView } from './workspace';
+import { TransferPanel } from './transfer-panel';
 
-function UploadRow({ job }: { job: UploadJob }) {
-  const labels = {
-    waiting: 'En attente',
-    uploading: 'Envoi',
-    done: 'Terminé',
-    error: 'Échec',
-    cancelled: 'Annulé',
-  };
-  let detail = `${labels[job.status]} · ${formatSize(job.file.size)}`;
-  if (job.message !== '') detail = job.message;
+interface ThemeProps {
+  dark: boolean;
+  onTheme: () => void;
+}
+
+function PublicShell({ children, dark, onTheme }: ThemeProps & { children: ComponentChildren }) {
   return (
-    <li>
-      <div>
-        <strong>{job.file.name}</strong>
-        <span>{detail}</span>
-      </div>
-      <progress max={1} value={job.progress} aria-label={`Progression de ${job.file.name}`} />
-    </li>
+    <div className="public-shell">
+      <header>
+        <a href="/" aria-label="LiteCloud, accueil">
+          <Brand />
+        </a>
+        <ThemeButton dark={dark} onToggle={onTheme} />
+      </header>
+      <main>{children}</main>
+      <footer>Votre petit cloud personnel. Fait pour l'essentiel.</footer>
+    </div>
   );
 }
 
-function Home({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
-  const [view, setView] = useState('files');
+function Home({
+  user,
+  onSignedOut,
+  dark,
+  onTheme,
+}: ThemeProps & { user: User; onSignedOut: () => void }) {
+  const [view, setView] = useState<WorkspaceView>('files');
+  const [directory, setDirectory] = useState('');
   const [revision, setRevision] = useState(0);
+  const [quotaRevision, setQuotaRevision] = useState(0);
   const [error, setError] = useState('');
   function uploaded() {
     setRevision((value) => value + 1);
+    setQuotaRevision((value) => value + 1);
+  }
+  function changed() {
+    setQuotaRevision((value) => value + 1);
   }
   const uploads = useUploads(uploaded);
-  function showFiles() {
-    setView('files');
-  }
-  function showTrash() {
-    setView('trash');
-  }
-  function showSecurity() {
-    setView('security');
-  }
   async function logout() {
     try {
       uploads.cancel();
@@ -54,31 +60,20 @@ function Home({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
       setError(errorMessage(error));
     }
   }
-  function handleLogout() {
+  function signOut() {
     void logout();
   }
-  let content = <FileBrowser revision={revision} enqueue={uploads.enqueue} />;
-  if (view === 'trash') content = <Trash />;
+  let content = (
+    <FileBrowser
+      revision={revision}
+      directory={directory}
+      onDirectory={setDirectory}
+      onChanged={changed}
+      enqueue={uploads.enqueue}
+    />
+  );
+  if (view === 'trash') content = <Trash onChanged={changed} />;
   if (view === 'security') content = <SecurityPanel onPasswordChanged={onSignedOut} />;
-  let transferContent = null;
-  if (uploads.jobs.length > 0) {
-    let action = <button onClick={uploads.dismiss}>Fermer</button>;
-    if (uploads.busy) action = <button onClick={uploads.cancel}>Annuler les envois</button>;
-    transferContent = (
-      <section className="upload-panel" aria-label="Transferts">
-        <div className="card-heading">
-          <h2>Transferts</h2>
-          {action}
-        </div>
-        <p className="hint">Un envoi à la fois. Vous pouvez continuer à parcourir vos fichiers.</p>
-        <ul>
-          {uploads.jobs.map((job) => (
-            <UploadRow key={job.id} job={job} />
-          ))}
-        </ul>
-      </section>
-    );
-  }
   let errorContent = null;
   if (error !== '')
     errorContent = (
@@ -87,32 +82,28 @@ function Home({ user, onSignedOut }: { user: User; onSignedOut: () => void }) {
       </p>
     );
   return (
-    <>
-      <div className="workspace-bar">
-        <nav aria-label="Navigation principale">
-          <button onClick={showFiles} aria-pressed={view === 'files'}>
-            Mes fichiers
-          </button>
-          <button onClick={showTrash} aria-pressed={view === 'trash'}>
-            Corbeille
-          </button>
-          <button onClick={showSecurity} aria-pressed={view === 'security'}>
-            Sécurité
-          </button>
-        </nav>
-        <div className="account">
-          <span>{user.username}</span>
-          <button onClick={handleLogout}>Déconnexion</button>
-        </div>
-      </div>
+    <Workspace
+      user={user}
+      view={view}
+      revision={quotaRevision}
+      dark={dark}
+      onTheme={onTheme}
+      onView={setView}
+      onLogout={signOut}
+    >
       {errorContent}
       {content}
-      {transferContent}
-    </>
+      <TransferPanel
+        jobs={uploads.jobs}
+        busy={uploads.busy}
+        onCancel={uploads.cancel}
+        onDismiss={uploads.dismiss}
+      />
+    </Workspace>
   );
 }
 
-function Application() {
+function Application({ dark, onTheme }: ThemeProps) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -153,13 +144,15 @@ function Application() {
   let content = <Login onLogin={signedIn} />;
   if (loading)
     content = (
-      <p className="empty-state" role="status">
-        Ouverture de votre espace…
-      </p>
+      <div className="boot-state" role="status">
+        <span className="spinner" />
+        <p>Ouverture de votre espace…</p>
+      </div>
     );
   else if (user !== null && flow !== null)
     content = <Approval flow={flow} username={user.username} onCancel={dismissFlow} />;
-  else if (user !== null) content = <Home user={user} onSignedOut={signedOut} />;
+  else if (user !== null)
+    return <Home user={user} onSignedOut={signedOut} dark={dark} onTheme={onTheme} />;
   let errorContent = null;
   if (error !== '')
     errorContent = (
@@ -168,36 +161,25 @@ function Application() {
       </p>
     );
   return (
-    <>
+    <PublicShell dark={dark} onTheme={onTheme}>
       {errorContent}
       {content}
-    </>
+    </PublicShell>
   );
 }
 
 export function App() {
   const error: unknown = useErrorBoundary()[0];
-  let content = <Application />;
+  const theme = useTheme();
+  let content = <Application dark={theme.dark} onTheme={theme.toggle} />;
   if (error !== undefined)
     content = (
-      <section className="card" role="alert">
-        <h1>L'interface a rencontré une erreur.</h1>
-        <p>Rechargez la page pour réessayer.</p>
-      </section>
+      <PublicShell dark={theme.dark} onTheme={theme.toggle}>
+        <section className="login-card card" role="alert">
+          <h1>L'interface a rencontré une erreur.</h1>
+          <p>Rechargez la page pour réessayer.</p>
+        </section>
+      </PublicShell>
     );
-  return (
-    <div className="app-shell">
-      <header className="site-header">
-        <a className="brand" href="/" aria-label="LiteCloud, accueil">
-          <span className="brand-mark" aria-hidden="true">
-            L
-          </span>
-          LiteCloud
-        </a>
-        <span className="development-label">Votre cloud personnel</span>
-      </header>
-      <main>{content}</main>
-      <footer>Un petit cloud. De la place pour l'essentiel.</footer>
-    </div>
-  );
+  return content;
 }

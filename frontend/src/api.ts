@@ -80,8 +80,21 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   if (response.status === 401 && path !== '/auth/login')
     window.dispatchEvent(new Event('litecloud-session-expired'));
   if (response.status === 204) return undefined as T;
-  const payload: unknown = await response.json();
+  const body = await response.text();
+  let payload: unknown = null;
+  if (body !== '') {
+    try {
+      payload = JSON.parse(body) as unknown;
+    } catch {
+      if (response.ok) throw new HttpError(502, 'La réponse du serveur est illisible.');
+    }
+  }
   if (!response.ok) throw new HttpError(response.status, responseError(payload, response.status));
+  if (body === '') {
+    if (options.method === undefined || options.method === 'GET')
+      throw new HttpError(502, 'La réponse du serveur est vide.');
+    return undefined as T;
+  }
   return payload as T;
 }
 

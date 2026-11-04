@@ -8,7 +8,7 @@ jetables : la validation avec les applications Nextcloud réelles reste à faire
 ## Préparer le paquet
 
 La CI GitHub Actions fournit l'artefact `litecloud-linux`, contenant une archive
-`litecloud-linux.tar.gz` : binaire, `dist/`, exemples Caddy/systemd et ce guide.
+`litecloud-linux.tar.gz` : binaire, `dist/`, exemples Caddy/systemd et `docs/`.
 Elle ne déploie rien automatiquement. Attendre que les contrôles soient verts.
 
 Le binaire est compilé sur Ubuntu pour Linux x86_64 avec glibc. Vérifier la
@@ -137,10 +137,12 @@ sudo -u litecloud env LITECLOUD_DATA_DIR=/var/lib/litecloud /opt/litecloud/litec
 sudo systemctl start litecloud
 ```
 
-Sauvegarder **tout `/var/lib/litecloud` à l'arrêt**, y compris SQLite et ses
-éventuels fichiers WAL/SHM, les identités, fichiers, archives et fragments.
-Préserver les permissions et garder une copie indépendante du serveur. Une copie
-des seuls fichiers ne préserve pas les comptes et les accès.
+Utiliser `backup create`, puis `backup verify` pour copier **tout le stockage à
+l'arrêt**, y compris SQLite et ses éventuels fichiers WAL/SHM, les identités,
+fichiers, archives et fragments. Ces commandes traitent les contenus en flux,
+sans charger les fichiers en RAM. Le [guide des sauvegardes](backups.md) décrit
+les permissions, destinations et commandes. Garder une copie indépendante du
+serveur ; les sauvegardes sont en clair.
 
 Un manifeste séparé permet de retrouver le lien entre comptes et répertoires :
 
@@ -153,8 +155,11 @@ identifiants, noms et quotas ; aucun mot de passe ni jeton. Le conserver aussi
 hors du serveur avec la sauvegarde. Ne pas utiliser une redirection de sortie
 npm/PowerShell pour produire ce JSON : `--output` écrit directement en UTF-8.
 
-Après restauration complète d'une ancienne sauvegarde, révoquer les accès avant
-le redémarrage, pour éviter de réactiver d'anciens jetons :
+`backup restore` vérifie la sauvegarde et restaure vers un nouveau répertoire,
+sans écraser l'instance. Il révoque automatiquement les anciens accès dans la
+copie restaurée, tout en conservant les comptes et mots de passe LiteCloud.
+Après restauration par **copie manuelle**, révoquer les accès avant le
+redémarrage, pour éviter de réactiver d'anciens jetons :
 
 ```sh
 sudo -u litecloud env LITECLOUD_DATA_DIR=/var/lib/litecloud /opt/litecloud/litecloud-server users revoke-all

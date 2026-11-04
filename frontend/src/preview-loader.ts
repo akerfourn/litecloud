@@ -1,0 +1,99 @@
+import { HttpError, responseError, type FileEntry } from './api';
+import {
+  contentUrl,
+  extension,
+  IMAGE_PREVIEW_LIMIT,
+  previewType,
+  TEXT_PREVIEW_LIMIT,
+} from './file-types';
+
+export interface ImagePreview {
+  kind: 'image';
+  blob: Blob;
+}
+export interface TextPreview {
+  kind: 'text';
+  text: string;
+}
+export type PreviewContent = ImagePreview | TextPreview;
+
+const imageTypes: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+};
+
+async function boundedBytes(response: Response, maximum: number): Promise<Uint8Array<ArrayBuffer>> {
+  if (response.body === null)
+    throw new HttpError(502, 'Le fichier ne contient pas de réponse lisible.');
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      received += chunk.value.byteLength;
+      if (received > maximum) throw new HttpError(413, "Ce fichier dépasse la limite de l'aperçu.");
+      chunks.push(chunk.value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+export async function loadPreview(entry: FileEntry, signal: AbortSignal): Promise<PreviewContent> {
+  const kind = previewType(entry);
+  if (kind === null)
+    throw new HttpError(
+      415,
+      "L'aperçu n'est pas disponible pour ce fichier. Vous pouvez le télécharger.",
+    );
+  const response = await fetch(contentUrl(entry.path), {
+    credentials: 'same-origin',
+    signal,
+    headers: { 'If-Match': `"${entry.etag}"` },
+  });
+  if (response.status === 401) window.dispatchEvent(new Event('litecloud-session-expired'));
+  if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null);
+    throw new HttpError(response.status, responseError(payload, response.status));
+  }
+  if (response.headers.get('etag') !== `"${entry.etag}"`) {
+    await response.body?.cancel();
+    throw new HttpError(412, 'Le fichier a changé. Actualisez le dossier avant de le rouvrir.');
+  }
+  let maximum = TEXT_PREVIEW_LIMIT;
+  if (kind === 'image') maximum = IMAGE_PREVIEW_LIMIT;
+  const declared = response.headers.get('content-length');
+  if (declared !== null && Number(declared) > maximum) {
+    await response.body?.cancel();
+    throw new HttpError(413, "Ce fichier dépasse la limite de l'aperçu.");
+  }
+  const bytes = await boundedBytes(response, maximum);
+  if (kind === 'image')
+    return {
+      kind,
+      blob: new Blob([bytes], { type: imageTypes[extension(entry.name)] ?? 'image/jpeg' }),
+    };
+  try {
+    return { kind, text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+  } catch {
+    throw new HttpError(
+      415,
+      "Ce fichier n'est pas un texte UTF-8 lisible. Vous pouvez le télécharger.",
+    );
+  }
+}

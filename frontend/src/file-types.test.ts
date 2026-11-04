@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import type { FileEntry } from './api';
+import { contentUrl, IMAGE_PREVIEW_LIMIT, previewType, visibleEntries } from './file-types';
+
+function file(name: string, properties: Partial<FileEntry> = {}): FileEntry {
+  return {
+    id: 1,
+    name,
+    path: name,
+    is_directory: false,
+    size: 50,
+    modified: 100,
+    etag: 'fixture',
+    ...properties,
+  };
+}
+
+describe('local file organization', () => {
+  it('searches accents and sorts numeric names without changing the server listing', () => {
+    const entries = [
+      file('Été 10.jpg'),
+      file('été 2.jpg'),
+      file('Notes.txt'),
+      file('Photos', { is_directory: true }),
+    ];
+    expect(visibleEntries(entries, '', 'all', 'name').map((entry) => entry.name)).toEqual([
+      'Photos',
+      'été 2.jpg',
+      'Été 10.jpg',
+      'Notes.txt',
+    ]);
+    expect(visibleEntries(entries, ' ETE ', 'image', 'name').map((entry) => entry.name)).toEqual([
+      'été 2.jpg',
+      'Été 10.jpg',
+    ]);
+    expect(entries.map((entry) => entry.name)).toEqual([
+      'Été 10.jpg',
+      'été 2.jpg',
+      'Notes.txt',
+      'Photos',
+    ]);
+  });
+  it('only offers bounded image and plain-text previews', () => {
+    expect(previewType(file('photo.PNG'))).toBe('image');
+    expect(previewType(file('notes.md'))).toBe('text');
+    for (const name of ['page.html', 'drawing.svg', 'document.pdf', 'script.js'])
+      expect(previewType(file(name))).toBeNull();
+    expect(previewType(file('photo.png', { size: IMAGE_PREVIEW_LIMIT + 1 }))).toBeNull();
+    expect(previewType(file('photo.png', { size: -1 }))).toBeNull();
+    expect(previewType(file('folder.txt', { is_directory: true }))).toBeNull();
+    expect(contentUrl('été/a&b.txt')).toBe('/api/v1/content?path=%C3%A9t%C3%A9%2Fa%26b.txt');
+  });
+});

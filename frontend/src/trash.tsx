@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, errorMessage, post, type TrashEntry } from './api';
+import { Icon } from './icons';
 
-export function Trash() {
+export function Trash({ onChanged }: { onChanged: () => void }) {
   const [entries, setEntries] = useState<TrashEntry[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
+    setError('');
     void api<TrashEntry[]>('/trash', { signal: controller.signal })
       .then(setEntries)
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setError(errorMessage(error));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, [revision]);
@@ -21,6 +28,7 @@ export function Trash() {
     try {
       await post('/trash/restore', { id });
       setRevision((value) => value + 1);
+      onChanged();
     } catch (error: unknown) {
       setError(errorMessage(error));
     } finally {
@@ -39,6 +47,7 @@ export function Trash() {
     try {
       await api(`/trash/${encodeURIComponent(id)}`, { method: 'DELETE' });
       setRevision((value) => value + 1);
+      onChanged();
     } catch (error: unknown) {
       setError(errorMessage(error));
     } finally {
@@ -52,8 +61,24 @@ export function Trash() {
         {error}
       </p>
     );
-  let content = <p className="empty-state">La corbeille est vide.</p>;
-  if (entries.length > 0)
+  let content = (
+    <div className="empty-state">
+      <span className="empty-art">
+        <Icon name="trash" />
+      </span>
+      <h2>Rien à récupérer pour le moment.</h2>
+      <p>Les fichiers supprimés vous attendront ici.</p>
+    </div>
+  );
+  if (loading)
+    content = (
+      <div className="empty-state" role="status">
+        <span className="spinner" />
+        <p>Ouverture de la corbeille…</p>
+      </div>
+    );
+  else if (error !== '' && entries.length === 0) content = <></>;
+  else if (entries.length > 0)
     content = (
       <ul className="trash-list">
         {entries.map((entry) => (

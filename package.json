@@ -22,6 +22,7 @@
     "cargo": "node scripts/cargo.mjs",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run check:server",
     "check:server": "node scripts/cargo.mjs fmt --all -- --check && node scripts/cargo.mjs clippy --workspace --all-targets --locked -- -D warnings && node scripts/cargo.mjs test --workspace --locked",
+    "check:ui": "node scripts/ui-check.mjs",
     "dev": "npm run dev --workspace @litecloud/web",
     "dev:server": "node scripts/cargo.mjs run --locked -p litecloud-server",
     "format": "prettier --write . && node scripts/cargo.mjs fmt --all",

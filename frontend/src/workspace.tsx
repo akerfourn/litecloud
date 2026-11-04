@@ -1,0 +1,118 @@
+import type { ComponentChildren } from 'preact';
+import type { User } from './api';
+import { Brand, Icon } from './icons';
+import { QuotaMeter } from './quota-meter';
+
+export type WorkspaceView = 'files' | 'trash' | 'security';
+interface WorkspaceProps {
+  user: User;
+  view: WorkspaceView;
+  revision: number;
+  dark: boolean;
+  onTheme: () => void;
+  onView: (view: WorkspaceView) => void;
+  onLogout: () => void;
+  children: ComponentChildren;
+}
+
+export function ThemeButton({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
+  let icon: 'sun' | 'moon' = 'moon';
+  let label = 'Passer en mode sombre';
+  if (dark) {
+    icon = 'sun';
+    label = 'Passer en mode clair';
+  }
+  return (
+    <button
+      className="icon-button theme-button"
+      onClick={onToggle}
+      title={label}
+      aria-label={label}
+    >
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+export function Workspace({
+  user,
+  view,
+  revision,
+  dark,
+  onTheme,
+  onView,
+  onLogout,
+  children,
+}: WorkspaceProps) {
+  function files() {
+    onView('files');
+  }
+  function trash() {
+    onView('trash');
+  }
+  function security() {
+    onView('security');
+  }
+  const initial = user.username.slice(0, 1).toLocaleUpperCase('fr-FR');
+  return (
+    <div className="workspace">
+      <aside className="sidebar">
+        <a className="sidebar-brand" href="/" aria-label="LiteCloud, accueil">
+          <Brand />
+        </a>
+        <p className="nav-label">VOTRE QUOTIDIEN, RANGÉ.</p>
+        <nav className="main-navigation" aria-label="Navigation principale">
+          <button onClick={files} aria-pressed={view === 'files'}>
+            <Icon name="files" />
+            Mes fichiers
+            <Icon name="chevron" className="nav-arrow" />
+          </button>
+          <button onClick={trash} aria-pressed={view === 'trash'}>
+            <Icon name="trash" />
+            Corbeille
+            <Icon name="chevron" className="nav-arrow" />
+          </button>
+          <button onClick={security} aria-pressed={view === 'security'}>
+            <Icon name="shield" />
+            Sécurité
+            <Icon name="chevron" className="nav-arrow" />
+          </button>
+        </nav>
+        <div className="sidebar-bottom">
+          <QuotaMeter revision={revision} />
+          <p className="sidebar-signature">
+            <span />
+            Votre petit cloud personnel.
+          </p>
+        </div>
+      </aside>
+      <div className="workspace-body">
+        <header className="workspace-header">
+          <span className="workspace-tagline">
+            <Icon name="cloud" />
+            De la place pour l'essentiel.
+          </span>
+          <div className="account-tools">
+            <ThemeButton dark={dark} onToggle={onTheme} />
+            <span className="header-divider" />
+            <span className="avatar">{initial}</span>
+            <span className="account-name">{user.username}</span>
+            <button
+              className="icon-button"
+              onClick={onLogout}
+              title="Déconnexion"
+              aria-label="Déconnexion"
+            >
+              <Icon name="logout" />
+            </button>
+          </div>
+        </header>
+        <main className="workspace-main">{children}</main>
+        <footer className="workspace-footer">
+          <Brand />
+          <span>Vos fichiers. Votre espace.</span>
+        </footer>
+      </div>
+    </div>
+  );
+}

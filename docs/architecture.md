@@ -26,6 +26,20 @@ file séquentielle limite les pointes de charge. Aucun polling continu, rendu
 Node, préchargement récursif, cache Redis ou génération serveur de miniatures.
 Les tailles, quotas, chemins et droits sont toujours vérifiés côté serveur.
 
+Le web affiche les entrées par lots de 100, avec recherche, tri et catégories
+calculés sur le dossier courant dans le navigateur. Les vues liste/grille et le
+thème sont les seules préférences enregistrées dans `localStorage`. Les polices
+système, icônes et illustrations SVG sont locales.
+
+Un aperçu ne télécharge que le fichier sélectionné. Les textes UTF-8 sont
+affichés comme du texte, avec une limite réelle de 1 Mio ; les images raster
+sont limitées à 20 Mio et 40 millions de pixels après décodage. Les flux sont
+bornés même sans `Content-Length`, les ETag sont vérifiés et une fermeture
+annule la requête. Les URL de blobs sont libérées. HTML, SVG et PDF sont
+proposés au téléchargement sans exécution ni intégration dans une iframe. Le
+quota est demandé après un court délai, puis après les mutations, sans polling
+continu.
+
 ## Persistance
 
 ```text
@@ -150,9 +164,18 @@ générique, sans `target-cpu=native` pour un autre CPU.
 
 ## Sauvegarde et reconstruction
 
-Sauvegarder le répertoire entier, SQLite et ses fichiers associés compris. Une
-copie hors ligne après arrêt propre est le chemin le plus simple pour cette
-version. Les exports d'identités ne remplacent pas une sauvegarde complète.
+`backup create` copie le répertoire entier à l'arrêt, SQLite et ses fichiers
+associés compris, sans ouvrir ni migrer la base source. Un manifeste SQLite
+évite de charger tout l'inventaire en RAM ; les contenus sont hachés en flux.
+`backup verify` détecte les fichiers absents, inattendus ou altérés. La copie
+refuse les liens et les imbrications avec la source. Voir le
+[format et les commandes](backups.md).
+
+`backup restore` exige une destination neuve, vérifie les contenus, contrôle la
+base restaurée et révoque automatiquement sessions, appareils et demandes de
+connexion. Les comptes et les vérificateurs de mots de passe natifs sont
+conservés. Ces commandes n'ouvrent pas l'instance courante. Les exports
+d'identités ne remplacent pas une sauvegarde complète.
 
 `users export` produit un manifeste versionné des identifiants, noms et quotas,
 sans mots de passe ni jetons. `users import` réassocie des répertoires existants
@@ -171,7 +194,11 @@ seuls ne permettent pas de reconstruire les mots de passe, les droits
 historiques ou tous les identifiants de synchronisation. Une récupération
 partielle peut imposer une nouvelle synchronisation des clients. L'import de
 données Nextcloud et la vérification de ses anciennes empreintes ne sont pas
-encore implémentés.
+encore implémentés. `migration inspect` réalise seulement un inventaire en
+lecture seule des comptes explicitement sélectionnés, sans lire les contenus ni
+déduire des identités depuis les dossiers techniques. Les marqueurs usuels de
+chiffrement sont refusés ; leur absence ne garantit pas des contenus en clair.
+Voir les [limites de cet inventaire](migration.md).
 
 ## Dépendances ajoutées
 

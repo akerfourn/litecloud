@@ -1,8 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchServerInfo } from './api';
+import { api, fetchServerInfo } from './api';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it('accepts successful empty creation responses for folders and copies', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 201 })));
+  await expect(api('/directories', { method: 'POST', body: '{}' })).resolves.toBeUndefined();
+});
+
+it('preserves the HTTP status when a reverse proxy returns a non-JSON error', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(new Response('<h1>Unavailable</h1>', { status: 503 })),
+  );
+  await expect(api('/files')).rejects.toMatchObject({ status: 503 });
 });
 
 describe('fetchServerInfo', () => {

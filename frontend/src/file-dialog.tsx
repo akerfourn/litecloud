@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, formString, joinPath, post } from './api';
 import type { FileAction } from './file-action';
+import { Icon } from './icons';
 
 export function FileDialog({
   action,
@@ -35,6 +36,10 @@ export function FileDialog({
 
   function handleSubmit(event: SubmitEvent) {
     void submit(event);
+  }
+  function handleCancel(event: Event) {
+    if (busy) event.preventDefault();
+    else onClose();
   }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -80,9 +85,12 @@ export function FileDialog({
       </p>
     );
   return (
-    <dialog ref={dialog} onCancel={onClose}>
+    <dialog ref={dialog} onCancel={handleCancel} aria-labelledby="file-dialog-title">
       <form onSubmit={handleSubmit}>
-        <h2>{titles[action.kind]}</h2>
+        <span className="dialog-emblem">
+          <Icon name="folder" />
+        </span>
+        <h2 id="file-dialog-title">{titles[action.kind]}</h2>
         <label>
           {fieldLabel}
           <input name="name" defaultValue={initial} required maxLength={1024} autoFocus />

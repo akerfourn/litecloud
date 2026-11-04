@@ -1,4 +1,5 @@
 mod auth;
+mod backup;
 mod chunks;
 pub mod cli;
 pub mod config;
@@ -8,6 +9,7 @@ mod error;
 mod files;
 mod http;
 mod maintenance;
+mod migration;
 mod native;
 mod ocs;
 mod paths;

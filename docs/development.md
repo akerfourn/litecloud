@@ -181,6 +181,30 @@ Invoke-RestMethod http://127.0.0.1:8080/healthz
 Invoke-RestMethod http://127.0.0.1:8080/api/v1/server
 ```
 
+## Vérification visuelle facultative
+
+Après `npm run build:web`, exécuter :
+
+```powershell
+npm run check:ui
+```
+
+Ce contrôle utilise un Chrome/Chromium déjà installé, lancé sans fenêtre avec un
+profil temporaire dans `.cache/`. Il ne télécharge pas de navigateur et
+n'utilise aucun profil, compte ni fichier personnel. Pour un chemin différent,
+définir `LITECLOUD_CHROME` vers l'exécutable du navigateur. Le contrôle
+nécessite Node 24 comme le reste du projet.
+
+Un serveur local éphémère fournit uniquement des données fictives et le frontend
+compilé, avec la CSP de production. Le scénario vérifie liste/grille, menus,
+aperçu texte sans exécution de HTML, création de dossier, thème et absence de
+débordement horizontal sur mobile. Il conserve les captures dans
+`.cache/ui-check/` et supprime son profil de navigateur après fermeture.
+
+Ce scénario complète les tests de l'API réelle ; il ne remplace pas les tests
+d'intégration du backend ni les essais des applications Nextcloud. Il reste
+séparé de `npm run check` pour ne pas imposer un navigateur aux contributeurs.
+
 ## Linux et macOS
 
 Installer Node 24/npm 11 et Rust avec rustup, puis suivre les mêmes commandes

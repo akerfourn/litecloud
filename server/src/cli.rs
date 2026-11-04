@@ -15,6 +15,9 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+pub use crate::backup::BackupCommand;
+pub use crate::migration::MigrationCommand;
+
 #[derive(Parser)]
 #[command(
     name = "litecloud-server",
@@ -28,6 +31,14 @@ pub struct Arguments {
 #[derive(Subcommand)]
 pub enum Command {
     Serve,
+    Backup {
+        #[command(subcommand)]
+        command: BackupCommand,
+    },
+    Migration {
+        #[command(subcommand)]
+        command: MigrationCommand,
+    },
     Users {
         #[command(subcommand)]
         command: UserCommand,
@@ -81,7 +92,9 @@ struct UserRecord {
 
 pub async fn run(state: AppState, command: Command) -> Result<()> {
     match command {
-        Command::Serve => unreachable!("server handled by main"),
+        Command::Serve | Command::Backup { .. } | Command::Migration { .. } => {
+            unreachable!("handled by main")
+        }
         Command::Users { command } => users(&state, command).await,
         Command::Reindex {
             username,
@@ -107,6 +120,42 @@ pub async fn run(state: AppState, command: Command) -> Result<()> {
             Ok(())
         }
     }
+}
+
+pub async fn run_backup(command: BackupCommand) -> Result<()> {
+    let (report, json) =
+        tokio::task::spawn_blocking(move || crate::backup::execute(command)).await??;
+    if json {
+        serde_json::to_writer(io::stdout().lock(), &report).map_err(|_| AppError::internal())?;
+        println!();
+    } else {
+        println!(
+            "Opération terminée : {} fichiers, {} dossiers, {} octets ; {} accès révoqués.",
+            report.stats.files,
+            report.stats.directories,
+            report.stats.bytes,
+            report.revoked_accesses
+        );
+    }
+    Ok(())
+}
+
+pub async fn run_migration(command: MigrationCommand) -> Result<()> {
+    let (report, json) =
+        tokio::task::spawn_blocking(move || crate::migration::execute(command)).await??;
+    if json {
+        serde_json::to_writer(io::stdout().lock(), &report).map_err(|_| AppError::internal())?;
+        println!();
+    } else {
+        println!(
+            "Inventaire uniquement : {} fichiers, {} dossiers, {} octets ; {} quotas dépassés. Aucun compte ni fichier importé.",
+            report.totals.files,
+            report.totals.directories,
+            report.totals.bytes,
+            report.quotas_exceeded
+        );
+    }
+    Ok(())
 }
 
 async fn users(state: &AppState, command: UserCommand) -> Result<()> {

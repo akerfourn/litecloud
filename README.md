@@ -18,12 +18,18 @@ l'ensemble de ses fonctionnalités.
   déplacement et copie de fichiers ou dossiers.
 - Corbeille avec restauration et suppression définitive confirmée dans le web.
   Les versions remplacées sont également conservées dans la corbeille.
+- Interface adaptative, thèmes clair/sombre, vues liste/grille, recherche et
+  filtres locaux. Aperçus d'images et de textes chargés à la demande.
 - Jetons d'application indépendants et révocables, Login Flow v2 Nextcloud,
   découverte `/status.php`, capacités OCS et informations utilisateur.
 - WebDAV et téléversements découpés v2, y compris la liste et la suppression de
   fragments pour reprendre un envoi.
 - SQLite avec migrations, index reconstructible depuis les fichiers et
-  export/import des identités LiteCloud. L'import Nextcloud reste à développer.
+  export/import des identités LiteCloud.
+- Sauvegarde complète hors ligne, vérification SHA-256 et restauration vers un
+  stockage neuf avec révocation automatique des anciens accès.
+- Inventaire Nextcloud en lecture seule avec correspondance explicite des
+  comptes. La migration effective reste à développer.
 
 ## Premier démarrage local
 
@@ -86,6 +92,11 @@ Le remplacement d'un mot de passe révoque les sessions et les appareils du
 compte. En production, utiliser directement le binaire, par exemple
 `litecloud-server users add alice`. Node et Cargo ne sont pas nécessaires.
 
+Pour les données complètes : voir les [sauvegardes vérifiées](docs/backups.md)
+et l'[inventaire préalable Nextcloud](docs/migration.md). Les commandes
+`backup verify`, `backup restore` et `migration inspect` n'ouvrent pas
+l'instance courante et ne créent pas son répertoire par défaut.
+
 La réindexation analyse les fichiers sans charger leur contenu en mémoire.
 `--dry-run` simule la reconstruction de l'index et affiche le nombre d'entrées
 présentes et obsolètes. Sans cette option, une transaction unique conserve les
@@ -112,6 +123,11 @@ comptes, CSRF, les chemins, les limites, les sessions, le Login Flow v2 et
 WebDAV. La CI contrôle Linux et Windows et prépare un paquet Linux avec le
 frontend. Une validation avec les versions réelles des applications Nextcloud
 reste requise.
+
+`npm run check:ui`, après le build web, vérifie les vues dans un Chrome déjà
+installé avec un profil temporaire et des données fictives. Il produit des
+captures dans `.cache/ui-check/`, sans utiliser de compte personnel. Voir le
+[guide de développement](docs/development.md) pour ce contrôle facultatif.
 
 ## Configuration
 

@@ -1,0 +1,245 @@
+use std::time::{Duration, UNIX_EPOCH};
+
+use rusqlite::{Connection, config::DbConfig, params};
+
+use super::{
+    create,
+    manifest::{self, MANIFEST, MAX_MANIFEST_BYTES},
+    restore, verify,
+};
+use crate::{
+    AppState,
+    test_support::{config, instance},
+};
+
+#[tokio::test]
+async fn test_backup_should_restore_bytes_dates_users_and_wal_then_revoke_restored_accesses() {
+    let (directory, state, user) = instance().await;
+    let source = state.config.data_dir.clone();
+    let secrets = state.secrets.clone();
+    let storage = state.storage.user(&user.id).expect("storage");
+    storage.files.create_dir("docs").expect("directory");
+    let bytes = vec![37u8; 131_109];
+    storage
+        .files
+        .write("docs/one.bin", &bytes)
+        .expect("multi-buffer fixture");
+    let file = storage
+        .files
+        .open_with(
+            "docs/one.bin",
+            cap_std::fs::OpenOptions::new().read(true).write(true),
+        )
+        .expect("fixture file")
+        .into_std();
+    file.set_modified(UNIX_EPOCH + Duration::new(1_700_000_000, 123_400_000))
+        .expect("fixture date");
+    let modified = file.metadata().expect("metadata").modified().expect("date");
+    drop(file);
+    let uid = user.id.clone();
+    state.db.call(move |db| {
+        db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
+        db.execute("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ('fixture-session', ?1, 2000000000)", [&uid])?;
+        db.execute("INSERT INTO app_tokens(token_hash, user_id, name, created_at) VALUES ('fixture-token', ?1, 'Fixture', 1800000000)", [&uid])?;
+        db.execute("INSERT INTO login_flows(poll_hash, browser_hash, user_id, expires_at) VALUES ('fixture-poll', 'fixture-browser', ?1, 2000000000)", [&uid])?;
+        Ok(())
+    }).await.expect("controlled WAL and access fixtures");
+    let backup = directory.path().join("snapshot");
+    let error = create(&source, &backup).expect_err("running instance must block a backup");
+    assert!(error.message.contains("Arrêtez"));
+    assert!(!backup.exists());
+    drop(storage);
+    drop(state);
+    assert!(
+        source.join("litecloud.sqlite3-wal").exists(),
+        "fixture must exercise a non-checkpointed database"
+    );
+
+    let report = create(&source, &backup).expect("offline backup");
+    assert_eq!(
+        verify(&backup).expect("verified backup").stats,
+        report.stats
+    );
+    assert!(!backup.join("data/.instance.lock").exists());
+    let destination = directory.path().join("restored");
+    let restored = restore(&backup, &destination).expect("restore into a fresh directory");
+    assert_eq!(restored.revoked_accesses, 3);
+    let restored_path = destination
+        .join("users")
+        .join(&user.id)
+        .join("files/docs/one.bin");
+    assert_eq!(
+        std::fs::read(&restored_path).expect("restored bytes"),
+        bytes
+    );
+    assert_eq!(
+        std::fs::metadata(&restored_path)
+            .expect("restored metadata")
+            .modified()
+            .expect("restored date"),
+        modified
+    );
+    let recovered =
+        AppState::open_with(config(destination.clone()), secrets).expect("restored instance");
+    assert_eq!(recovered.db.users().await.expect("users")[0].id, user.id);
+    let count: i64 = recovered.db.call(|db| Ok(db.query_row(
+        "SELECT (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM app_tokens) + (SELECT COUNT(*) FROM login_flows)", [], |row| row.get(0))?))
+        .await.expect("revoked access check");
+    assert_eq!(count, 0);
+    assert_eq!(
+        verify(&backup)
+            .expect("restore must leave the snapshot unchanged")
+            .stats,
+        report.stats
+    );
+    assert!(
+        restore(&backup, &destination).is_err(),
+        "an existing destination must never be overwritten"
+    );
+    assert!(
+        create(&source, &source.join("nested-snapshot")).is_err(),
+        "backups must not recurse into the source"
+    );
+}
+
+#[tokio::test]
+async fn test_backup_should_refuse_corruption_and_path_tampering_before_creating_a_destination() {
+    let (directory, state, user) = instance().await;
+    let source = state.config.data_dir.clone();
+    state
+        .storage
+        .user(&user.id)
+        .expect("storage")
+        .files
+        .write("notes.txt", b"original")
+        .expect("fixture");
+    drop(state);
+    let snapshot = directory.path().join("snapshot");
+    create(&source, &snapshot).expect("snapshot");
+    let relative = format!("users/{}/files/notes.txt", user.id);
+    let payload = snapshot.join("data").join(&relative);
+    std::fs::write(&payload, b"tampered").expect("controlled corruption");
+    let destination = directory.path().join("rejected");
+    assert!(verify(&snapshot).is_err());
+    assert!(restore(&snapshot, &destination).is_err());
+    assert!(!destination.exists());
+    std::fs::write(&payload, b"original").expect("reset controlled fixture bytes");
+    let connection = Connection::open(snapshot.join(MANIFEST)).expect("fixture manifest");
+    connection
+        .execute(
+            "UPDATE entries SET path = '../escape.txt' WHERE path = ?1",
+            params![relative],
+        )
+        .expect("untrusted path fixture");
+    drop(connection);
+    let root = super::open_directory(&snapshot).expect("snapshot root");
+    let (_, hash) =
+        super::files::hash(&root, MANIFEST, MAX_MANIFEST_BYTES).expect("updated fixture digest");
+    let metadata_path = snapshot.join("snapshot.json");
+    let mut metadata: manifest::Snapshot =
+        serde_json::from_reader(std::fs::File::open(&metadata_path).expect("metadata"))
+            .expect("JSON");
+    metadata.manifest_sha256 = hash;
+    std::fs::write(
+        &metadata_path,
+        serde_json::to_vec(&metadata).expect("fixture JSON"),
+    )
+    .expect("tampered metadata");
+    assert!(restore(&snapshot, &destination).is_err());
+    assert!(!destination.exists());
+    assert!(!directory.path().join("escape.txt").exists());
+    assert_eq!(
+        std::fs::read(source.join("users").join(user.id).join("files/notes.txt"))
+            .expect("source unchanged"),
+        b"original"
+    );
+}
+
+#[tokio::test]
+async fn test_restore_should_remove_its_partial_destination_when_database_references_are_broken() {
+    let (directory, state, _) = instance().await;
+    let source = state.config.data_dir.clone();
+    state
+        .db
+        .call(|db| {
+            db.execute_batch(
+                "PRAGMA foreign_keys=OFF;
+            INSERT INTO sessions(token_hash, user_id, expires_at)
+            VALUES ('fixture-orphan', 'missing-user', 2000000000);",
+            )?;
+            Ok(())
+        })
+        .await
+        .expect("controlled invalid database");
+    drop(state);
+    let snapshot = directory.path().join("snapshot");
+    create(&source, &snapshot).expect("raw backup preserves even a damaged source");
+    let destination = directory.path().join("rejected");
+
+    let error =
+        restore(&snapshot, &destination).expect_err("inconsistent database must be refused");
+
+    assert!(error.message.contains("endommagée"));
+    assert!(
+        !destination.exists(),
+        "fresh partial output must be cleaned up"
+    );
+    assert!(
+        verify(&snapshot).is_ok(),
+        "source snapshot must remain intact"
+    );
+}
+
+#[tokio::test]
+async fn test_restore_should_refuse_a_file_removed_after_initial_verification() {
+    let (directory, state, user) = instance().await;
+    let source = state.config.data_dir.clone();
+    state
+        .storage
+        .user(&user.id)
+        .expect("storage")
+        .files
+        .write("note.txt", b"original")
+        .expect("fixture file");
+    drop(state);
+    let snapshot = directory.path().join("snapshot");
+    create(&source, &snapshot).expect("snapshot");
+    let verified = verify(&snapshot).expect("initial verification");
+    let path = snapshot
+        .join("data/users")
+        .join(user.id)
+        .join("files/note.txt");
+    std::fs::remove_file(path).expect("controlled change between verification and copying");
+    let destination = directory.path().join("rejected");
+
+    let error = super::restore_verified(verified, &snapshot, &destination)
+        .expect_err("a missing file must never be silently omitted");
+
+    assert!(error.message.contains("changé"));
+    assert!(
+        !destination.exists(),
+        "incomplete restored output must be removed"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn test_backup_should_reject_links_and_leave_no_partial_snapshot() {
+    let (directory, state, user) = instance().await;
+    let source = state.config.data_dir.clone();
+    let outside = directory.path().join("outside.txt");
+    std::fs::write(&outside, b"outside fixture").expect("fixture");
+    std::os::unix::fs::symlink(
+        &outside,
+        source.join("users").join(user.id).join("files/link"),
+    )
+    .expect("link fixture");
+    drop(state);
+    let snapshot = directory.path().join("snapshot");
+    assert!(create(&source, &snapshot).is_err());
+    assert!(!snapshot.exists());
+    assert_eq!(
+        std::fs::read(outside).expect("outside remains"),
+        b"outside fixture"
+    );
+}

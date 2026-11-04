@@ -22,19 +22,29 @@ fn main() -> Result<(), Box<dyn Error>> {
         .init();
 
     let arguments = Arguments::parse();
-    let config = Config::from_env()?;
     let runtime = Builder::new_current_thread()
         .max_blocking_threads(4)
         .enable_all()
         .build()?;
 
     runtime.block_on(async move {
-        let state = AppState::open(config)?;
-        match arguments.command.unwrap_or(Command::Serve) {
-            Command::Serve => run(state).await.map_err(Box::<dyn Error>::from),
-            command => litecloud_server::cli::run(state, command)
+        let command = arguments.command.unwrap_or(Command::Serve);
+        match command {
+            Command::Backup { command } => litecloud_server::cli::run_backup(command)
                 .await
                 .map_err(Box::<dyn Error>::from),
+            Command::Migration { command } => litecloud_server::cli::run_migration(command)
+                .await
+                .map_err(Box::<dyn Error>::from),
+            command => {
+                let state = AppState::open(Config::from_env()?)?;
+                match command {
+                    Command::Serve => run(state).await.map_err(Box::<dyn Error>::from),
+                    command => litecloud_server::cli::run(state, command)
+                        .await
+                        .map_err(Box::<dyn Error>::from),
+                }
+            }
         }
     })?;
     Ok(())
