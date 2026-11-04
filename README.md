@@ -78,12 +78,27 @@ coordonnées.
 npm run user:password -- alice
 npm run cargo -- run --locked -p litecloud-server -- users list
 npm run cargo -- run --locked -p litecloud-server -- users disable alice
+npm run cargo -- run --locked -p litecloud-server -- reindex alice --dry-run
 npm run cargo -- run --locked -p litecloud-server -- reindex alice
 ```
 
 Le remplacement d'un mot de passe révoque les sessions et les appareils du
 compte. En production, utiliser directement le binaire, par exemple
 `litecloud-server users add alice`. Node et Cargo ne sont pas nécessaires.
+
+La réindexation analyse les fichiers sans charger leur contenu en mémoire.
+`--dry-run` simule la reconstruction de l'index et affiche le nombre d'entrées
+présentes et obsolètes. Sans cette option, une transaction unique conserve les
+identifiants existants, ajoute les nouveaux chemins et retire les entrées
+absentes du disque. Un chemin invalide ou illisible annule toute la
+reconstruction. Les comptes inactifs peuvent aussi être réindexés.
+
+Les ETag sont renouvelés pour provoquer une revérification par les clients, y
+compris après une modification hors ligne de taille et de date identiques.
+Vérifier le dossier et les volumes de données avant l'opération. Le binaire
+accepte `reindex alice --dry-run --json` pour produire un rapport exploitable
+par un script. La simulation concerne l'index ; l'ouverture de l'instance
+conserve son initialisation et son nettoyage habituels des temporaires.
 
 ## Vérifications
 

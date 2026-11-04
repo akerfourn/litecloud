@@ -7,12 +7,16 @@ mod dav;
 mod error;
 mod files;
 mod http;
+mod maintenance;
 mod native;
 mod ocs;
 mod paths;
 mod security;
 mod state;
 mod storage;
+
+#[cfg(test)]
+mod test_support;
 
 pub use http::app;
 pub use security::Secrets;

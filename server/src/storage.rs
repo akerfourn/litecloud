@@ -48,6 +48,63 @@ pub struct TrashEntry {
     pub deleted_at: i64,
 }
 
+pub(crate) struct StagingDirectory<'a> {
+    parent: &'a Dir,
+    id: &'a str,
+}
+
+impl<'a> StagingDirectory<'a> {
+    pub fn create(parent: &'a Dir, id: &'a str) -> Result<Self> {
+        if !valid_id(id) {
+            return Err(AppError::internal());
+        }
+        parent.create_dir(id)?;
+        Ok(Self { parent, id })
+    }
+
+    pub fn open(&self) -> Result<Dir> {
+        Ok(self.parent.open_dir(self.id)?)
+    }
+}
+
+impl Drop for StagingDirectory<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = self.parent.remove_dir_all(self.id)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::error!(kind = ?error.kind(), "staging cleanup failed");
+        }
+    }
+}
+
+struct PendingManifest<'a> {
+    directory: &'a Dir,
+    payload: &'a str,
+    path: String,
+    published: bool,
+}
+
+impl Drop for PendingManifest<'_> {
+    fn drop(&mut self) {
+        if self.published {
+            return;
+        }
+        match self.directory.try_exists(self.payload) {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(error) => {
+                tracing::error!(kind = ?error.kind(), "cannot verify archive publication; retaining manifest");
+                return;
+            }
+        }
+        if let Err(error) = self.directory.remove_file(&self.path)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::error!(kind = ?error.kind(), "archive manifest cleanup failed");
+        }
+    }
+}
+
 impl Storage {
     pub fn open(data_dir: &Path) -> Result<Self> {
         let data = Dir::open_ambient_dir(data_dir, ambient_authority())?;
@@ -248,6 +305,15 @@ impl UserStorage {
 
     pub fn archive(&self, path: &str, id: &str, now: i64, copy: bool) -> Result<TrashEntry> {
         self.check_path(path, false)?;
+        if !valid_id(id) {
+            return Err(AppError::internal());
+        }
+        if self.trash.try_exists(id)? {
+            return Err(AppError::new(
+                StatusCode::CONFLICT,
+                "Identifiant d'archive déjà utilisé.",
+            ));
+        }
         let mut count = 0usize;
         for item in self.trash.entries()? {
             if item?.file_name().to_string_lossy().ends_with(".json") {
@@ -265,20 +331,47 @@ impl UserStorage {
             path: path.to_owned(),
             deleted_at: now,
         };
+        let staging = if copy {
+            let staging = StagingDirectory::create(&self.temporary, id)?;
+            let directory = staging.open()?;
+            self.files.copy(path, &directory, "content")?;
+            directory
+                .open_with("content", OpenOptions::new().read(true).write(true))?
+                .sync_all()?;
+            Some(staging)
+        } else {
+            None
+        };
         let bytes = serde_json::to_vec(&entry).map_err(|_| AppError::internal())?;
+        let manifest_path = format!("{id}.json");
         let mut metadata = self.trash.open_with(
-            format!("{id}.json"),
+            &manifest_path,
             OpenOptions::new().write(true).create_new(true),
         )?;
-        metadata.write_all(&bytes)?;
-        metadata.sync_all()?;
-        if copy {
-            self.files.copy(path, &self.trash, id)?;
-            self.trash
-                .open_with(id, OpenOptions::new().read(true).write(true))?
-                .sync_all()?;
+        let mut manifest = PendingManifest {
+            directory: &self.trash,
+            payload: id,
+            path: manifest_path,
+            published: false,
+        };
+        let written = metadata
+            .write_all(&bytes)
+            .and_then(|()| metadata.sync_all());
+        drop(metadata);
+        written?;
+        // Persist the manifest's directory entry before removing any live source.
+        #[cfg(unix)]
+        self.trash.open(".")?.sync_all()?;
+        if let Some(staging) = &staging {
+            staging.open()?.rename("content", &self.trash, id)?;
         } else {
             self.files.rename(path, &self.trash, id)?;
+        }
+        // Once bytes are published, retain their manifest even if directory sync fails.
+        manifest.published = true;
+        #[cfg(unix)]
+        if let Some(staging) = &staging {
+            staging.open()?.open(".")?.sync_all()?;
         }
         self.sync_parent(path)?;
         Ok(entry)
@@ -298,17 +391,18 @@ impl UserStorage {
                     "La corbeille contient trop d'entrées.",
                 ));
             }
-            let entry: TrashEntry = serde_json::from_reader(self.trash.open(&filename)?.take(4096))
-                .map_err(|_| AppError::internal())?;
-            if valid_id(&entry.id) && self.trash.try_exists(&entry.id)? {
-                result.push(entry);
+            let id = filename
+                .strip_suffix(".json")
+                .ok_or_else(AppError::internal)?;
+            if valid_id(id) && self.trash.try_exists(id)? {
+                result.push(self.trash_entry(id)?);
             }
         }
         result.sort_by_key(|entry| std::cmp::Reverse(entry.deleted_at));
         Ok(result)
     }
 
-    pub fn restore(&self, id: &str) -> Result<String> {
+    pub fn trash_entry(&self, id: &str) -> Result<TrashEntry> {
         if !valid_id(id) {
             return Err(AppError::bad_request("Identifiant de corbeille invalide."));
         }
@@ -318,6 +412,12 @@ impl UserStorage {
         if entry.id != id {
             return Err(AppError::internal());
         }
+        validate_path(&entry.path, false)?;
+        Ok(entry)
+    }
+
+    pub fn restore(&self, id: &str) -> Result<String> {
+        let entry = self.trash_entry(id)?;
         self.check_path(&entry.path, false)?;
         if self.files.try_exists(&entry.path)? {
             return Err(AppError::new(
@@ -334,15 +434,7 @@ impl UserStorage {
     }
 
     pub fn purge(&self, id: &str) -> Result<String> {
-        if !valid_id(id) {
-            return Err(AppError::bad_request("Identifiant de corbeille invalide."));
-        }
-        let entry: TrashEntry =
-            serde_json::from_reader(self.trash.open(format!("{id}.json"))?.take(4096))
-                .map_err(|_| AppError::internal())?;
-        if entry.id != id {
-            return Err(AppError::internal());
-        }
+        let entry = self.trash_entry(id)?;
         let metadata = self.trash.symlink_metadata(id)?;
         if metadata.is_symlink() {
             return Err(AppError::new(
@@ -407,4 +499,56 @@ fn directory_size(directory: &Dir, depth: usize, remaining: &mut usize) -> Resul
         size = size.checked_add(bytes).ok_or_else(AppError::internal)?;
     }
     Ok(size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PendingManifest;
+
+    #[tokio::test]
+    async fn test_archive_should_preserve_its_manifest_when_publication_result_is_uncertain() {
+        let (_directory, state, user) = crate::test_support::instance().await;
+        let storage = state.storage.user(&user.id).expect("storage");
+        let id = state.random().expect("archive id");
+        let manifest = format!("{id}.json");
+        storage
+            .trash
+            .write(&manifest, b"fixture metadata")
+            .expect("manifest");
+        storage
+            .trash
+            .write(&id, b"complete archive bytes")
+            .expect("published bytes");
+        drop(PendingManifest {
+            directory: &storage.trash,
+            payload: &id,
+            path: manifest.clone(),
+            published: false,
+        });
+        assert_eq!(
+            storage.trash.read(&manifest).expect("manifest retained"),
+            b"fixture metadata"
+        );
+        assert_eq!(
+            storage.trash.read(&id).expect("payload retained"),
+            b"complete archive bytes"
+        );
+
+        storage
+            .trash
+            .remove_file(&id)
+            .expect("simulate unpublished payload");
+        drop(PendingManifest {
+            directory: &storage.trash,
+            payload: &id,
+            path: manifest.clone(),
+            published: false,
+        });
+        assert!(
+            !storage
+                .trash
+                .try_exists(manifest)
+                .expect("incomplete metadata removed")
+        );
+    }
 }

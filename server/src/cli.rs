@@ -2,7 +2,7 @@ use crate::{
     auth,
     database::User,
     error::{AppError, Result},
-    files,
+    files, maintenance,
     security::{hash_password, validate_username},
     state::AppState,
 };
@@ -34,6 +34,10 @@ pub enum Command {
     },
     Reindex {
         username: String,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        json: bool,
     },
 }
 #[derive(Subcommand)]
@@ -79,28 +83,27 @@ pub async fn run(state: AppState, command: Command) -> Result<()> {
     match command {
         Command::Serve => unreachable!("server handled by main"),
         Command::Users { command } => users(&state, command).await,
-        Command::Reindex { username } => {
-            let (user, _) = state
-                .db
-                .user_by_name(username)
-                .await?
-                .ok_or_else(|| AppError::bad_request("Utilisateur actif introuvable."))?;
-            let mut pending = vec![String::new()];
-            let mut count = 0usize;
-            while let Some(path) = pending.pop() {
-                files::inspect(&state, &user, &path).await?;
-                files::touch(&state, &user, &path, true).await?;
-                for entry in files::list(&state, &user, &path).await? {
-                    count += 1;
-                    if entry.disk.is_directory {
-                        pending.push(entry.disk.path);
-                    }
-                    if pending.len() > 10000 {
-                        return Err(AppError::bad_request("Trop de dossiers en attente."));
-                    }
-                }
+        Command::Reindex {
+            username,
+            dry_run,
+            json,
+        } => {
+            let report = maintenance::reindex(&state, username, dry_run).await?;
+            if json {
+                serde_json::to_writer(io::stdout().lock(), &report)
+                    .map_err(|_| AppError::internal())?;
+                println!();
+            } else if report.dry_run {
+                println!(
+                    "Simulation : {} entrées à réindexer, {} entrées obsolètes à retirer.",
+                    report.entries, report.removed
+                );
+            } else {
+                println!(
+                    "{} entrées réindexées ; {} entrées obsolètes retirées.",
+                    report.entries, report.removed
+                );
             }
-            println!("{count} entrées réindexées.");
             Ok(())
         }
     }

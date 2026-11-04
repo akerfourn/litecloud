@@ -162,12 +162,17 @@ sudo -u litecloud env LITECLOUD_DATA_DIR=/var/lib/litecloud /opt/litecloud/litec
 
 Si SQLite est perdu mais que les dossiers `users/<identifiant>/` et le manifeste
 sont intacts, conserver une copie de l'état endommagé, recréer une base vide
-puis utiliser `users import /chemin/accounts.json`. Les comptes importés sont
-inactifs : `users password alice` définit un nouveau mot de passe et active le
-compte. `reindex alice` reconstruit les métadonnées des fichiers. Les jetons
-perdus doivent être recréés ; les clients peuvent devoir resynchroniser les
-fichiers. Ne jamais supprimer une base endommagée avant d'en avoir sauvegardé
-une copie avec les fichiers associés.
+puis utiliser `users import /chemin/accounts.json`. Les comptes importés restent
+inactifs pendant la reconstruction. Vérifier que le dossier et les volumes de
+données attendus sont présents, puis examiner `reindex alice --dry-run` et
+appliquer `reindex alice`. La reconstruction conserve les identifiants déjà
+indexés et retire les chemins absents ; une erreur annule toute la transaction.
+Elle renouvelle les ETag, ce qui provoque une revérification des clients.
+
+`users password alice` définit ensuite un nouveau mot de passe et active le
+compte. Les jetons perdus doivent être recréés ; les clients peuvent devoir
+resynchroniser les fichiers après perte de la base. Ne jamais supprimer une base
+endommagée avant d'en avoir sauvegardé une copie avec les fichiers associés.
 
 ## Mise à jour
 

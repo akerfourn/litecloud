@@ -914,3 +914,162 @@ async fn test_server_should_bound_pending_work_and_clean_interrupted_uploads() {
         StatusCode::NOT_FOUND
     );
 }
+
+async fn root_etag(fixture: &Fixture, credential: &str) -> String {
+    let response = fixture
+        .send(
+            "PROPFIND",
+            "/remote.php/dav/files/alice/",
+            credential,
+            &[("depth", "0")],
+            "",
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::MULTI_STATUS);
+    let xml = String::from_utf8(bytes(response).await).expect("UTF-8 XML");
+    let document = roxmltree::Document::parse(&xml).expect("DAV document");
+    document
+        .descendants()
+        .find(|node| node.has_tag_name(("DAV:", "getetag")))
+        .and_then(|node| node.text())
+        .expect("root ETag")
+        .to_owned()
+}
+
+#[tokio::test]
+async fn test_concurrent_updates_should_publish_one_version_when_both_clients_match_the_old_etag() {
+    let fixture = Fixture::new(1000).await;
+    let alice = fixture.login("alice").await;
+    let basic = fixture.token(&alice).await;
+    let path = "/remote.php/dav/files/alice/notes.txt";
+    let created = fixture.send("PUT", path, &basic, &[], "original").await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let etag = created.headers()["etag"]
+        .to_str()
+        .expect("initial ETag")
+        .to_owned();
+    let id: i64 = created.headers()["oc-fileid"]
+        .to_str()
+        .expect("file id")
+        .parse()
+        .expect("numeric id");
+    let conditions = [("if-match", etag.as_str())];
+
+    let (first, second) = tokio::join!(
+        fixture.send("PUT", path, &basic, &conditions, "first"),
+        fixture.send("PUT", path, &basic, &conditions, "second"),
+    );
+    let mut statuses = [first.status().as_u16(), second.status().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(
+        statuses,
+        [204, 412],
+        "a competing stale update must never overwrite the winner"
+    );
+    let expected = if first.status() == StatusCode::NO_CONTENT {
+        b"first".as_slice()
+    } else {
+        b"second".as_slice()
+    };
+    assert_eq!(
+        bytes(fixture.send("GET", path, &basic, &[], "").await).await,
+        expected
+    );
+    let entries = json_body(fixture.send("GET", "/api/v1/files", &alice, &[], "").await).await;
+    assert_eq!(
+        entries[0]["id"], id,
+        "replacing content preserves the file identity"
+    );
+    let archived = json_body(fixture.send("GET", "/api/v1/trash", &alice, &[], "").await).await;
+    assert_eq!(archived.as_array().expect("trash").len(), 1);
+    assert_eq!(archived[0]["path"], "notes.txt");
+
+    assert_eq!(
+        fixture
+            .send(
+                "DELETE",
+                "/remote.php/dav/files/alice/missing.txt",
+                &basic,
+                &[],
+                ""
+            )
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    let (user, _) = fixture
+        .state
+        .db
+        .user_by_name("alice".to_owned())
+        .await
+        .expect("lookup")
+        .expect("user");
+    let storage = fixture.state.storage.user(&user.id).expect("storage");
+    assert_eq!(
+        storage.trash.entries().expect("archive directory").count(),
+        2,
+        "a failed delete must not leave an orphan manifest beside the one complete archive"
+    );
+    assert_eq!(
+        storage
+            .temporary
+            .entries()
+            .expect("staging directory")
+            .count(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn test_restore_should_invalidate_the_parent_when_index_cleanup_fails_after_publication() {
+    let fixture = Fixture::new(1000).await;
+    let alice = fixture.login("alice").await;
+    let basic = fixture.token(&alice).await;
+    let path = "/remote.php/dav/files/alice/restore.txt";
+    assert_eq!(
+        fixture
+            .send("PUT", path, &basic, &[], "original")
+            .await
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        fixture.send("DELETE", path, &basic, &[], "").await.status(),
+        StatusCode::NO_CONTENT
+    );
+    let archived = json_body(fixture.send("GET", "/api/v1/trash", &alice, &[], "").await).await;
+    let before = root_etag(&fixture, &basic).await;
+    fixture
+        .state
+        .db
+        .call(|db| {
+            db.execute_batch(
+                "INSERT INTO entries(user_id, path, is_directory, size, modified, etag)
+             SELECT id, 'restore.txt', 0, 8, 0, 'stale' FROM users WHERE username = 'alice';
+             CREATE TRIGGER fixture_reject_cleanup BEFORE DELETE ON entries
+             WHEN OLD.path = 'restore.txt'
+             BEGIN SELECT RAISE(ABORT, 'controlled post-publication failure'); END;",
+            )?;
+            Ok(())
+        })
+        .await
+        .expect("controlled index failure fixture");
+
+    let response = fixture
+        .post(
+            "/api/v1/trash/restore",
+            &alice,
+            json!({"id":archived[0]["id"]}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_ne!(
+        root_etag(&fixture, &basic).await,
+        before,
+        "published content must remain visible to synchronization after an index failure"
+    );
+    assert_eq!(
+        bytes(fixture.send("GET", path, &basic, &[], "").await).await,
+        b"original"
+    );
+}

@@ -395,11 +395,7 @@ pub async fn propfind(
         .await
         .map_err(|_| AppError::new(StatusCode::PAYLOAD_TOO_LARGE, "XML trop volumineux."))?;
     let (properties, names_only) = parse_properties(&bytes, "propfind")?;
-    let root = files::inspect(state, user, path).await?;
-    let mut entries = vec![root.clone()];
-    if depth == "1" && root.disk.is_directory {
-        entries.extend(files::list(state, user, path).await?);
-    }
+    let entries = files::properties(state, user, path, depth == "1").await?;
     let used = if properties
         .iter()
         .any(|property| property.namespace == DAV && property.name.starts_with("quota-"))

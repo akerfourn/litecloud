@@ -48,12 +48,26 @@ SQLite est embarqué, avec migrations versionnées, clés étrangères, WAL,
 utilisée hors de la boucle HTTP. Les lectures de métadonnées inchangées ne
 réécrivent pas l'index.
 
+Les lectures de métadonnées partagent le verrou des mutations, de l'inventaire
+sur disque jusqu'à l'enregistrement en base. Les propriétés d'un dossier DAV et
+de ses enfants proviennent du même instantané. Le verrou reste détenu par le
+travail bloquant si la requête est annulée, ce qui évite de réinsérer des
+métadonnées périmées après un déplacement. Il est libéré avant de transmettre le
+contenu d'un téléchargement. Cette sérialisation courte privilégie la cohérence
+pour le petit nombre de comptes visé.
+
 Les écritures sont d'abord reçues dans un fichier temporaire, avec vérification
 du nombre d'octets, synchronisation disque, puis renommage sur le même système
 de fichiers. Les remplacements conservent l'ancien contenu dans la corbeille.
 Les copies sont préparées avant publication ; les suppressions courantes sont
 des déplacements en corbeille. La restauration refuse d'écraser un fichier
 existant.
+
+Les copies et archives de remplacement sont préparées dans un répertoire
+temporaire réservé, nettoyé dès qu'une opération échoue. Une archive devient
+restaurable après publication de son contenu complet. Un déplacement refusé
+retire son manifeste inachevé ; un manifeste déjà associé à du contenu publié
+est conservé même si une synchronisation disque ultérieure échoue.
 
 Les ETag sont invalidés durablement avant les mutations : une interruption peut
 forcer une nouvelle lecture, mais ne doit pas masquer une modification publiée.
@@ -143,8 +157,14 @@ version. Les exports d'identités ne remplacent pas une sauvegarde complète.
 `users export` produit un manifeste versionné des identifiants, noms et quotas,
 sans mots de passe ni jetons. `users import` réassocie des répertoires existants
 et crée des comptes inactifs. `users password` leur attribue de nouveaux accès.
-`reindex` reconstruit les métadonnées à partir des fichiers. Le format de ces
-commandes est indépendant du schéma SQLite.
+`reindex` reconstruit les métadonnées à partir des fichiers, y compris pour un
+compte inactif. Le parcours est borné et ne charge pas l'arbre complet en RAM.
+Une transaction unique conserve les identifiants des chemins existants,
+renouvelle les ETag et retire les lignes obsolètes. Les chemins rencontrés sont
+suivis dans une table SQLite temporaire, sans schéma persistant ajouté. Un échec
+annule toute la reconstruction. `--dry-run` annule la transaction après calcul
+du rapport ; `--json` expose les champs `dry_run`, `entries` (hors racine) et
+`removed`. Le format des commandes reste indépendant du schéma SQLite.
 
 Une base complète permet de retrouver les vérificateurs natifs. Les fichiers
 seuls ne permettent pas de reconstruire les mots de passe, les droits

@@ -13,7 +13,7 @@ use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 use tokio::{
     io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
-    sync::OwnedSemaphorePermit,
+    sync::{OwnedMutexGuard, OwnedSemaphorePermit},
 };
 use tokio_util::io::ReaderStream;
 
@@ -22,7 +22,7 @@ use crate::{
     error::{AppError, Result},
     paths::{ancestors, name, parent, validate_path},
     state::AppState,
-    storage::{DiskEntry, TrashEntry, UserStorage, disk_path},
+    storage::{DiskEntry, StagingDirectory, TrashEntry, UserStorage, disk_path},
 };
 
 #[derive(Clone, Debug, Serialize)]
@@ -32,6 +32,8 @@ pub struct Entry {
     pub id: i64,
     pub etag: String,
 }
+
+type StorageGuard = Arc<OwnedMutexGuard<()>>;
 
 pub async fn blocking<T, F>(slots: &Arc<tokio::sync::Semaphore>, operation: F) -> Result<T>
 where
@@ -52,28 +54,81 @@ where
 }
 
 pub async fn inspect(state: &AppState, user: &User, path: &str) -> Result<Entry> {
+    let guard = Arc::new(state.mutations.clone().lock_owned().await);
+    inspect_guarded(state, user, path, &guard).await
+}
+
+async fn inspect_guarded(
+    state: &AppState,
+    user: &User,
+    path: &str,
+    guard: &StorageGuard,
+) -> Result<Entry> {
     let storage = state.storage.clone();
     let uid = user.id.clone();
     let path = path.to_owned();
-    let disk = blocking(&state.filesystem, move || storage.user(&uid)?.entry(&path)).await?;
-    let mut entries = register(state, user, vec![disk]).await?;
+    let read_guard = guard.clone();
+    let disk = blocking(&state.filesystem, move || {
+        let _guard = read_guard;
+        storage.user(&uid)?.entry(&path)
+    })
+    .await?;
+    let mut entries = register(state, user, vec![disk], guard.clone()).await?;
     entries.pop().ok_or_else(AppError::internal)
 }
 
 pub async fn list(state: &AppState, user: &User, path: &str) -> Result<Vec<Entry>> {
+    let guard = Arc::new(state.mutations.clone().lock_owned().await);
+    list_guarded(state, user, path, &guard).await
+}
+
+async fn list_guarded(
+    state: &AppState,
+    user: &User,
+    path: &str,
+    guard: &StorageGuard,
+) -> Result<Vec<Entry>> {
     let storage = state.storage.clone();
     let uid = user.id.clone();
     let path = path.to_owned();
-    let entries = blocking(&state.filesystem, move || storage.user(&uid)?.list(&path)).await?;
-    register(state, user, entries).await
+    let read_guard = guard.clone();
+    let entries = blocking(&state.filesystem, move || {
+        let _guard = read_guard;
+        storage.user(&uid)?.list(&path)
+    })
+    .await?;
+    register(state, user, entries, guard.clone()).await
 }
 
-async fn register(state: &AppState, user: &User, entries: Vec<DiskEntry>) -> Result<Vec<Entry>> {
+pub async fn properties(
+    state: &AppState,
+    user: &User,
+    path: &str,
+    include_children: bool,
+) -> Result<Vec<Entry>> {
+    let guard = Arc::new(state.mutations.clone().lock_owned().await);
+    let root = inspect_guarded(state, user, path, &guard).await?;
+    let list_children = include_children && root.disk.is_directory;
+    let mut entries = vec![root];
+    if list_children {
+        entries.extend(list_guarded(state, user, path, &guard).await?);
+    }
+    Ok(entries)
+}
+
+async fn register(
+    state: &AppState,
+    user: &User,
+    entries: Vec<DiskEntry>,
+    guard: StorageGuard,
+) -> Result<Vec<Entry>> {
     let uid = user.id.clone();
     let generation = state.random()?;
     state
         .db
         .call(move |db| {
+            // A cancelled HTTP future must not release the lock before this write finishes.
+            let _guard = guard;
             let transaction = db.transaction()?;
             let mut result = Vec::with_capacity(entries.len());
             for disk in entries {
@@ -197,8 +252,8 @@ pub async fn download(
             "Trop de téléchargements simultanés.",
         )
     })?;
-    let _guard = state.mutations.lock().await;
-    let entry = inspect(state, user, path).await?;
+    let guard = Arc::new(state.mutations.clone().lock_owned().await);
+    let entry = inspect_guarded(state, user, path, &guard).await?;
     if entry.disk.is_directory {
         return Err(AppError::new(
             StatusCode::CONFLICT,
@@ -220,11 +275,13 @@ pub async fn download(
     let storage = state.storage.clone();
     let uid = user.id.clone();
     let owned_path = path.to_owned();
+    let read_guard = guard.clone();
     let file = blocking(&state.filesystem, move || {
+        let _guard = read_guard;
         Ok(storage.user(&uid)?.files.open(&owned_path)?.into_std())
     })
     .await?;
-    drop(_guard);
+    drop(guard);
     let size = entry.disk.size;
     let mut range = None;
     let if_range_matches = headers
@@ -486,13 +543,13 @@ async fn finish_upload(
     let state = state.clone();
     let user = user.clone();
     tokio::spawn(async move {
-        let _guard = state.mutations.lock().await;
+        let guard = Arc::new(state.mutations.clone().lock_owned().await);
         let authorized = crate::auth::authenticate(&state, &headers).await?;
         if authorized.user.id != user.id {
             return Err(AppError::unauthorized());
         }
         let user = authorized.user;
-        let existing = match inspect(&state, &user, &path).await {
+        let existing = match inspect_guarded(&state, &user, &path, &guard).await {
             Ok(entry) => Some(entry),
             Err(error) if error.status == StatusCode::NOT_FOUND => None,
             Err(error) => return Err(error),
@@ -531,14 +588,15 @@ async fn finish_upload(
                 storage.archive(&final_path, &archive_id, now, true)?;
             }
             if let Some(mtime) = mtime {
-                temporary
+                let file = temporary
                     .directory
                     .open_with(
                         &temporary.id,
                         cap_std::fs::OpenOptions::new().read(true).write(true),
                     )?
-                    .into_std()
-                    .set_modified(UNIX_EPOCH + Duration::from_secs(mtime))?;
+                    .into_std();
+                file.set_modified(UNIX_EPOCH + Duration::from_secs(mtime))?;
+                file.sync_all()?;
             }
             temporary
                 .directory
@@ -548,7 +606,10 @@ async fn finish_upload(
         })
         .await?;
         touch(&state, &user, &path, true).await?;
-        Ok((inspect(&state, &user, &path).await?, !replace))
+        Ok((
+            inspect_guarded(&state, &user, &path, &guard).await?,
+            !replace,
+        ))
     })
     .await?
 }
@@ -642,7 +703,7 @@ pub async fn mutate(
     let user = user.clone();
     tokio::spawn(async move {
         let _slot = slot;
-        let _guard = state.mutations.lock().await;
+        let guard = Arc::new(state.mutations.clone().lock_owned().await);
         let authorized = crate::auth::authenticate(&state, &headers).await?;
         if authorized.user.id != user.id {
             return Err(AppError::unauthorized());
@@ -655,7 +716,7 @@ pub async fn mutate(
         };
         if let Some(source) = source {
             validate_path(source, false)?;
-            let existing = match inspect(&state, &user, source).await {
+            let existing = match inspect_guarded(&state, &user, source, &guard).await {
                 Ok(entry) => Some(entry),
                 Err(error) if error.status == StatusCode::NOT_FOUND => None,
                 Err(error) => return Err(error),
@@ -663,6 +724,16 @@ pub async fn mutate(
             conditions(&headers, existing.as_ref())?;
         }
         let previous = source.cloned();
+        if let Mutation::Restore(id) = &mutation {
+            let storage = state.storage.clone();
+            let uid = user.id.clone();
+            let id = id.clone();
+            let restored = blocking(&state.filesystem, move || {
+                Ok(storage.user(&uid)?.trash_entry(&id)?.path)
+            })
+            .await?;
+            touch(&state, &user, &restored, true).await?;
+        }
         if let Some(source) = &previous {
             touch(&state, &user, source, true).await?;
         }
@@ -791,11 +862,15 @@ fn apply_mutation(
                     "Quota dépassé.",
                 ));
             }
-            copy_tree(&storage.files, &from, &storage.temporary, id, 0)?;
+            let staging = StagingDirectory::create(&storage.temporary, id)?;
+            let prepared = staging.open()?;
+            copy_tree(&storage.files, &from, &prepared, "content", 0)?;
             if storage.files.try_exists(&to)? {
                 storage.archive(&to, id, now, false)?;
             }
-            storage.temporary.rename(id, &storage.files, &to)?;
+            prepared.rename("content", &storage.files, &to)?;
+            #[cfg(unix)]
+            prepared.open(".")?.sync_all()?;
             storage.sync_parent(&to)?;
             Ok(to)
         }
@@ -980,18 +1055,25 @@ fn copy_tree(
             .map_err(|_| AppError::bad_request("Nom non UTF-8."))?;
         copy_tree(&source, &filename, &target, &filename, depth + 1)?;
     }
+    #[cfg(unix)]
+    target.open(".")?.sync_all()?;
     Ok(())
 }
 
 pub async fn trash(state: &AppState, user: &User) -> Result<Vec<TrashEntry>> {
+    let guard = state.mutations.clone().lock_owned().await;
     let storage = state.storage.clone();
     let uid = user.id.clone();
-    blocking(&state.filesystem, move || storage.user(&uid)?.trash_list()).await
+    blocking(&state.filesystem, move || {
+        let _guard = guard;
+        storage.user(&uid)?.trash_list()
+    })
+    .await
 }
 
 #[cfg(test)]
 mod tests {
-    use super::blocking;
+    use super::{Mutation, apply_mutation, blocking, register};
     use std::sync::{Arc, mpsc};
     use tokio::sync::{Notify, Semaphore};
 
@@ -1021,5 +1103,114 @@ mod tests {
             axum::http::StatusCode::SERVICE_UNAVAILABLE
         );
         let _permit = slots.acquire().await.expect("budget released after work");
+    }
+
+    #[tokio::test]
+    async fn test_metadata_should_keep_its_lock_when_request_is_cancelled_during_registration() {
+        let (_directory, state, user) = crate::test_support::instance().await;
+        let storage = state.storage.user(&user.id).expect("storage");
+        storage
+            .files
+            .write("notes.txt", b"fixture")
+            .expect("fixture file");
+        let entry = storage.entry("notes.txt").expect("disk metadata");
+        let started = Arc::new(Notify::new());
+        let worker_started = started.clone();
+        let (release, wait) = mpsc::channel();
+        let database = state.db.clone();
+        let blocker = tokio::spawn(async move {
+            database
+                .call(move |_| {
+                    worker_started.notify_one();
+                    wait.recv().expect("controlled database release");
+                    Ok(())
+                })
+                .await
+        });
+        started.notified().await;
+        let guard = Arc::new(state.mutations.clone().lock_owned().await);
+        let mut request = Box::pin(register(&state, &user, vec![entry], guard));
+        assert!(futures_util::poll!(request.as_mut()).is_pending());
+        drop(request);
+        let remains_locked = state.mutations.try_lock().is_err();
+        release.send(()).expect("release database");
+        blocker.await.expect("blocker task").expect("blocker work");
+
+        assert!(
+            remains_locked,
+            "an unobserved index write must finish before another mutation starts"
+        );
+        let _guard = state.mutations.lock().await;
+        let count: i64 = state
+            .db
+            .call(move |db| {
+                Ok(db.query_row(
+                    "SELECT COUNT(*) FROM entries WHERE user_id = ?1 AND path = 'notes.txt'",
+                    [user.id],
+                    |row| row.get(0),
+                )?)
+            })
+            .await
+            .expect("registered metadata");
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
+    async fn test_copy_should_remove_staging_when_archiving_the_destination_fails() {
+        let (_directory, state, user) = crate::test_support::instance().await;
+        let storage = state.storage.user(&user.id).expect("storage");
+        storage
+            .files
+            .write("source.txt", b"source")
+            .expect("source");
+        storage
+            .files
+            .write("target.txt", b"target")
+            .expect("target");
+        let id = state.random().expect("archive id");
+        let manifest = format!("{id}.json");
+        storage
+            .trash
+            .write(&manifest, b"reserved fixture metadata")
+            .expect("collision fixture");
+
+        let result = apply_mutation(
+            storage,
+            Mutation::Copy {
+                from: "source.txt".to_owned(),
+                to: "target.txt".to_owned(),
+                overwrite: true,
+            },
+            &id,
+            state.now(),
+            user.quota,
+        );
+
+        assert_eq!(
+            result.expect_err("archive collision").status,
+            axum::http::StatusCode::CONFLICT
+        );
+        let storage = state.storage.user(&user.id).expect("storage after failure");
+        assert_eq!(
+            storage.files.read("source.txt").expect("source remains"),
+            b"source"
+        );
+        assert_eq!(
+            storage.files.read("target.txt").expect("target remains"),
+            b"target"
+        );
+        assert_eq!(
+            storage
+                .temporary
+                .entries()
+                .expect("staging directory")
+                .count(),
+            0
+        );
+        assert_eq!(
+            storage.trash.read(manifest).expect("reserved manifest"),
+            b"reserved fixture metadata"
+        );
+        assert!(!storage.trash.try_exists(id).expect("no published archive"));
     }
 }
