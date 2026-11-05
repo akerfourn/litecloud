@@ -1,3 +1,5 @@
+ARG CHECK_IMAGE=ubuntu:22.04
+
 FROM node:24.15.0-bookworm-slim AS web
 WORKDIR /build
 COPY package.json package-lock.json ./
@@ -16,7 +18,8 @@ COPY server ./server
 ARG TARGETARCH
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,id=litecloud-target-${TARGETARCH},target=/cargo-target \
-    CARGO_TARGET_DIR=/cargo-target cargo test --workspace --locked \
+    CARGO_TARGET_DIR=/cargo-target cargo clippy --workspace --all-targets --locked -- -D warnings \
+    && CARGO_TARGET_DIR=/cargo-target cargo test --workspace --locked \
     && CARGO_TARGET_DIR=/cargo-target cargo build --release --locked -p litecloud-server \
     && mkdir -p target/release \
     && cp /cargo-target/release/litecloud-server target/release/
@@ -32,12 +35,15 @@ RUN find debian -type f -exec chmod 644 {} + \
     && mkdir /out \
     && cp /litecloud_*.deb /out/
 
-FROM debian:bookworm-slim AS check
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl python3 systemd \
+FROM ${CHECK_IMAGE} AS check
+RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d \
+    && chmod 755 /usr/sbin/policy-rc.d \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends curl python3 systemd nginx-light openssl \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=package /out/ /packages/
 COPY deploy/check-deb.sh /check-deb.sh
+COPY deploy/check-proxy.py /check-proxy.py
 RUN touch /.litecloud-package-check \
     && LITECLOUD_PACKAGE_CHECK=isolated-container bash /check-deb.sh /packages/*.deb
 

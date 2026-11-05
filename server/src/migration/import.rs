@@ -42,7 +42,7 @@ pub(super) fn run(
             .map(|user| user.account.source_user.as_str()),
     )?;
     offline::validate_destination(destination, source)?;
-    report.operation = "import-dry-run";
+    report.operation = "import-dry-run".to_owned();
     if dry_run {
         return Ok(report);
     }
@@ -77,7 +77,7 @@ pub(super) fn run(
     target.directory().remove_file(".migration-pending")?;
     target.commit()?;
     drop(lock);
-    report.operation = "import";
+    report.operation = "import".to_owned();
     Ok(report)
 }
 

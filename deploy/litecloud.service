@@ -11,7 +11,7 @@ ExecStart=/opt/litecloud/litecloud-server
 Environment=LITECLOUD_DATA_DIR=/var/lib/litecloud
 Environment=LITECLOUD_WEB_DIR=/opt/litecloud/dist
 Environment=LITECLOUD_PUBLIC_URL=https://cloud.example.com
-Environment=LITECLOUD_LISTEN=127.0.0.1:8080
+Environment=LITECLOUD_LISTEN=127.0.0.1:8081
 UMask=0077
 Restart=on-failure
 RestartSec=5

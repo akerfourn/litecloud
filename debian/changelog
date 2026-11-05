@@ -1,3 +1,11 @@
+litecloud (0.1.0-2) unstable; urgency=medium
+
+  * Add journaled file moves and a controlled return to Nextcloud.
+  * Add streaming nginx configuration and verify the package on Ubuntu 22.04.
+  * Use loopback port 8081 to coexist with the Nextcloud snap on port 8080.
+
+ -- LiteCloud local packaging <root@localhost>  Thu, 05 Nov 2026 18:00:00 +0000
+
 litecloud (0.1.0-1) unstable; urgency=medium
 
   * Initial private package with an opt-in systemd service and persistent config.

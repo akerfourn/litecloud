@@ -23,6 +23,7 @@ mod credentials;
 mod import;
 #[cfg(test)]
 mod import_tests;
+mod moving;
 #[cfg(test)]
 mod tests;
 
@@ -46,6 +47,20 @@ pub enum MigrationCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Déplacer les fichiers sur le même volume, avec journal de reprise (Linux).
+    Move(moving::MoveRequest),
+    /// Reprendre un déplacement à partir de son journal privé (Linux).
+    Resume {
+        journal: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Rendre les fichiers à Nextcloud arrêté, sans écraser de chemin (Linux).
+    Rollback {
+        journal: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -55,7 +70,7 @@ struct Mapping {
     users: Vec<Account>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Account {
     source_user: String,
@@ -63,14 +78,14 @@ struct Account {
     quota: u64,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct Totals {
     pub files: u64,
     pub directories: u64,
     pub bytes: u64,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 struct Inventory {
     #[serde(flatten)]
     account: Account,
@@ -79,10 +94,10 @@ struct Inventory {
     quota_exceeded: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Report {
     version: u32,
-    pub operation: &'static str,
+    pub operation: String,
     users: Vec<Inventory>,
     pub totals: Totals,
     pub quotas_exceeded: usize,
@@ -115,6 +130,17 @@ pub fn execute(command: MigrationCommand) -> Result<(Report, bool)> {
                 )?,
                 json,
             ))
+        }
+        MigrationCommand::Move(request) => {
+            let json = request.json;
+            Ok((
+                moving::start(request, &crate::security::Secrets::default())?,
+                json,
+            ))
+        }
+        MigrationCommand::Resume { journal, json } => Ok((moving::recover(&journal, false)?, json)),
+        MigrationCommand::Rollback { journal, json } => {
+            Ok((moving::recover(&journal, true)?, json))
         }
     }
 }
@@ -196,11 +222,16 @@ fn inspect(source: &Path, map: &Path) -> Result<Report> {
         ));
     }
     let root = Dir::open_ambient_dir(source, ambient_authority())?;
+    if exists(&root, moving::SOURCE_GUARD)? {
+        return Err(AppError::bad_request(
+            "Ce stockage appartient déjà à un déplacement journalisé. Consultez son journal avant une autre migration.",
+        ));
+    }
     require_marker(&root)?;
     refuse_encryption(&root)?;
     let mut report = Report {
         version: 1,
-        operation: "inspect",
+        operation: "inspect".to_owned(),
         users: Vec::new(),
         totals: Totals::default(),
         quotas_exceeded: 0,

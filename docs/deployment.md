@@ -19,14 +19,15 @@ défaut sous Windows. Il télécharge les images officielles Node/Rust et les
 dépendances verrouillées, compile le web, exécute les tests Rust sous Linux et
 vérifie l'installation, la connexion HTTP et la conservation des données lors
 d'une réinstallation, mise à jour et désinstallation avant d'exporter
-`target/packages/litecloud_0.1.0-1_amd64.deb`. Le contexte Docker contient une
+`target/packages/litecloud_0.1.0-2_amd64.deb`. Le contexte Docker contient une
 liste explicite de sources ; ni `data/`, ni `.env`, ni `.git`, ni les exports
 personnels ne sont envoyés au constructeur.
 
 La base de compilation est Debian 12 (bookworm), avec glibc. Le paquet déclare
-les dépendances réellement nécessaires grâce à `dh_shlibdeps` ; ce n'est pas un
-binaire universel. Confirmer la distribution/version et `uname -m` du serveur
-avant installation. Pour ARM64, la commande accepte
+les dépendances réellement nécessaires grâce à `dh_shlibdeps`. Le parcours
+d'installation et le proxy nginx sont vérifiés dans Ubuntu 22.04 amd64, avec
+glibc 2.35 et systemd 249. Le paquet demande glibc 2.34 au minimum ; ce n'est
+pas un binaire universel. Pour ARM64, la commande accepte
 `npm run package:deb -- linux/arm64` ; Docker doit pouvoir construire pour cette
 architecture, qui nécessite sa propre validation.
 
@@ -39,20 +40,21 @@ manuelle `litecloud-linux.tar.gz`, distincte du `.deb`.
 Sur le serveur Debian/Ubuntu compatible, après transfert du paquet :
 
 ```sh
-sudo apt install ./litecloud_0.1.0-1_amd64.deb
+sudo apt install ./litecloud_0.1.0-2_amd64.deb
 sudoedit /etc/litecloud/litecloud.env
 ```
 
 L'installation crée le compte système `litecloud`, le dossier privé
 `/var/lib/litecloud` en mode 700 et les fichiers suivants :
 
-| Chemin                         | Usage                                           |
-| ------------------------------ | ----------------------------------------------- |
-| `/usr/bin/litecloud-server`    | Serveur et commandes hors ligne                 |
-| `/usr/sbin/litecloud-admin`    | Administration avec la configuration du service |
-| `/usr/share/litecloud/web/`    | Interface compilée, accessible en lecture seule |
-| `/etc/litecloud/litecloud.env` | Configuration root en mode 600                  |
-| `/var/lib/litecloud/data/`     | Stockage natif créé à la première utilisation   |
+| Chemin                           | Usage                                           |
+| -------------------------------- | ----------------------------------------------- |
+| `/usr/bin/litecloud-server`      | Serveur et commandes hors ligne                 |
+| `/usr/sbin/litecloud-admin`      | Administration avec la configuration du service |
+| `/usr/share/litecloud/web/`      | Interface compilée, accessible en lecture seule |
+| `/etc/litecloud/litecloud.env`   | Configuration root en mode 600                  |
+| `/var/lib/litecloud/data/`       | Stockage natif créé à la première utilisation   |
+| `/var/lib/litecloud-migrations/` | Journaux de déplacement privés pour root        |
 
 Le service n'est ni activé, ni démarré automatiquement. Aucun compte applicatif
 n'est créé. Le dossier `data/` n'est pas créé par l'installateur, ce qui permet
@@ -62,7 +64,7 @@ Renseigner au minimum l'origine HTTPS exacte, sans chemin :
 
 ```sh
 LITECLOUD_DATA_DIR=/var/lib/litecloud/data
-LITECLOUD_LISTEN=127.0.0.1:8080
+LITECLOUD_LISTEN=127.0.0.1:8081
 LITECLOUD_MAX_UPLOAD_BYTES=1073741824
 LITECLOUD_PUBLIC_URL=https://cloud.exemple.fr
 LITECLOUD_WEB_DIR=/usr/share/litecloud/web
@@ -75,6 +77,12 @@ espaces. Le binaire seul ne charge pas ce fichier : systemd et `litecloud-admin`
 le chargent explicitement. La configuration reste conservée par dpkg lors des
 mises à jour, selon les règles des
 [conffiles Debian](https://www.debian.org/doc/debian-policy/ch-files.html#configuration-files).
+
+Le port du paquet est 8081 pour laisser 8080 au snap Nextcloud. Vérifier
+qu'aucun autre service ne l'utilise avec `sudo ss -ltnp '( sport = :8081 )'`.
+Une configuration locale conservée lors d'une mise à jour doit être vérifiée
+explicitement si elle utilisait 8080. Le développement Vite et `npm run preview`
+continuent d'utiliser 8080.
 
 Pour une nouvelle installation sans migration :
 
@@ -108,7 +116,7 @@ de données est refusé. Si `LITECLOUD_DATA_DIR` pointe ailleurs, adapter aussi
 chemins de sa protection. Ne pas modifier récursivement les droits d'un ancien
 stockage Nextcloud pour le rendre accessible au service.
 
-## Configurer HTTPS et la coexistence avec le snap
+## Configurer nginx et la coexistence avec le snap
 
 Ne pas installer automatiquement un second serveur sur les ports 80/443 : le
 snap Nextcloud peut déjà les utiliser. Prévoir un reverse proxy commun, ou
@@ -116,11 +124,44 @@ adapter le proxy existant et les ports internes. Un domaine distinct pour
 LiteCloud pendant l'essai évite de rediriger accidentellement les anciens
 clients. DNS, certificats et pare-feu restent des réglages d'hébergement.
 
-Exemple Caddy à intégrer après vérification de l'installation existante :
+Le fichier [nginx-litecloud.conf](../deploy/nginx-litecloud.conf), également
+installé dans `/usr/share/litecloud/examples/`, fournit un virtual host complet
+pour `litecloud.example.com`. Adapter le nom, les certificats et les adresses
+d'écoute à nginx existant. Si le domaine possède déjà un bloc TLS, reprendre son
+bloc `location /` plutôt que déclarer le même domaine deux fois. Le paquet
+n'installe ni n'active nginx ou ses sites sur le serveur.
+
+L'exemple utilise HTTP/1.1 vers `127.0.0.1:8081`, désactive le tamponnement
+complet des requêtes et réponses, le cache et les tentatives implicites vers un
+autre backend. Les gros fichiers passent en flux, y compris les uploads HTTP
+chunked, sans seconde copie complète dans les temporaires de nginx. Les délais
+autorisent les transferts lents, avec une limite d'inactivité.
+
+Le journal d'accès contient seulement date, méthode, statut, taille et durée.
+Les erreurs nginx peuvent contenir l'URI : réserver ces journaux à
+l'administration (par exemple `root:adm`, mode 640), sans journalisation debug.
+Après intégration et préparation du certificat :
+
+```sh
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+La validation du paquet teste ce fichier sous Ubuntu 22.04 : connexion HTTPS,
+cookie Secure, upload chunked transmis avant sa fin, téléchargement avec reprise
+et refus d'une origine étrangère. Elle ne remplace pas la vérification des
+certificats, du routage et du service systemd sur le serveur réel.
+
+Sources :
+[tamponnement des requêtes](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering)
+et
+[des réponses](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering).
+
+Pour une installation utilisant déjà Caddy, l'autre exemple reste disponible :
 
 ```caddyfile
 cloud.exemple.fr {
-    reverse_proxy 127.0.0.1:8080 {
+    reverse_proxy 127.0.0.1:8081 {
         transport http {
             response_header_timeout 1h
         }

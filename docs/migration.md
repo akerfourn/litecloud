@@ -5,6 +5,12 @@ vers un **nouveau stockage LiteCloud**, avec une nouvelle base SQLite et un
 index déjà rempli. Elle ne modifie pas Nextcloud et ne requiert ni PHP, ni
 MySQL, ni Redis. `migration inspect` reste un inventaire en lecture seule.
 
+Si le serveur n'a pas de place pour cette copie, utiliser le
+[déplacement journalisé sans copie](migration-without-copy.md), réservé à Linux
+et à un seul système de fichiers. Il dispose d'une reprise après interruption et
+d'un retour des fichiers actuels à Nextcloud arrêté. Les étapes suivantes
+décrivent le parcours **par copie**, qui reste disponible.
+
 ## Transition : un seul système écrit
 
 Ne pas donner le même dossier à deux instances actives. Nextcloud conserve un
@@ -41,10 +47,10 @@ chemin externe inaccessible ; suivre son
 si un déplacement indépendant est souhaité. L'import refuse les liens et les
 fichiers spéciaux, ainsi que toute destination incluse dans la source.
 
-Cette version copie les fichiers, sans déplacement ni liens physiques, et
-nécessite donc une seconde copie de travail. Si le disque ne le permet pas,
-prévoir un autre volume ou un transfert hors ligne adapté avant la bascule. La
-sauvegarde de sécurité ne doit pas devenir l'unique copie de travail.
+`migration import` copie les fichiers et nécessite une seconde copie de travail.
+`migration move` utilise le déplacement journalisé décrit séparément quand cette
+place n'est pas disponible. La sauvegarde de sécurité reste indépendante du
+stockage de travail dans les deux cas.
 
 ## Choisir les comptes et leurs quotas
 

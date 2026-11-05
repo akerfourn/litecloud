@@ -205,6 +205,14 @@ réussie. Les marqueurs usuels de chiffrement sont refusés ; leur absence ne
 garantit pas des contenus en clair. Voir les
 [formats et limites de l'import](migration.md).
 
+Sur Linux, `migration move` prépare l'index et un journal SQLite privé hors du
+stockage servi avant de renommer les dossiers sur le même volume. La reprise se
+fonde sur les identités physiques ; aucun nettoyage récursif n'efface une
+destination après le début des déplacements. Les anciens droits sont conservés
+dans ce journal, protégé du compte de service. Un retour remet les fichiers
+actuels dans Nextcloud arrêté et garde LiteCloud bloqué pour éviter de servir
+des dossiers vides.
+
 ## Dépendances ajoutées
 
 - `rusqlite` avec SQLite embarqué : pas d'installation ou de daemon de base
@@ -214,6 +222,10 @@ garantit pas des contenus en clair. Voir les
 - `same-file` : détection des alias désignant un même objet, notamment sur les
   systèmes de fichiers Windows insensibles à la casse, avant déplacement ou
   copie.
+- `rustix`, directement sur Linux : renommages sans remplacement et changements
+  de propriétaires par descripteur, pour le déplacement journalisé. Cette
+  bibliothèque était déjà transitive via `cap-std` ; les fonctions privilégiées
+  ne sont utilisées que par l'administration hors ligne.
 - `argon2`, `getrandom`, `sha2`, `zeroize` : primitives éprouvées pour les mots
   de passe, les secrets et leurs empreintes, sans cryptographie maison.
 - `bcrypt` : vérification des empreintes Nextcloud `1|$2y$` lors d'une connexion

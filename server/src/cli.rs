@@ -157,6 +157,20 @@ pub async fn run_migration(command: MigrationCommand) -> Result<()> {
             "Import terminé : {} fichiers, {} dossiers, {} octets. Comptes inactifs ; utilisez users enable après vérification de leurs accès.",
             report.totals.files, report.totals.directories, report.totals.bytes
         );
+    } else if report.operation == "move-complete" {
+        println!(
+            "Déplacement terminé sans copie des contenus : {} fichiers, {} dossiers, {} octets. Comptes inactifs ; vérifiez leurs accès avant users enable.",
+            report.totals.files, report.totals.directories, report.totals.bytes
+        );
+    } else if report.operation == "move-returned" {
+        println!(
+            "Fichiers rendus à Nextcloud ; LiteCloud reste bloqué. Réindexez Nextcloud avant de réactiver ses clients."
+        );
+    } else if report.operation == "move-dry-run" {
+        println!(
+            "Simulation du déplacement : {} fichiers, {} dossiers, {} octets. Aucun fichier déplacé ni permission changée.",
+            report.totals.files, report.totals.directories, report.totals.bytes
+        );
     } else {
         println!(
             "Inventaire uniquement : {} fichiers, {} dossiers, {} octets ; {} quotas dépassés. Aucun compte ni fichier importé.",

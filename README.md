@@ -30,6 +30,8 @@ l'ensemble de ses fonctionnalités.
   stockage neuf avec révocation automatique des anciens accès.
 - Import hors ligne des fichiers locaux Nextcloud vers un stockage neuf, avec
   simulation et conservation des empreintes bcrypt/Argon2id compatibles.
+- Déplacement sans copie des contenus sur Linux, journal de reprise privé et
+  retour contrôlé des fichiers actuels vers Nextcloud arrêté.
 - Construction d'un paquet Debian avec frontend, service systemd et
   configuration persistante ; premier démarrage explicite.
 
@@ -152,7 +154,8 @@ doivent être séparés ; leurs imbrications sont refusées.
 
 Avec le paquet Debian, systemd et `sudo litecloud-admin` utilisent
 `/etc/litecloud/litecloud.env`. `npm run package:deb` construit le paquet dans
-Docker sur le PC de développement. Voir le [guide Linux](docs/deployment.md)
+Docker sur le PC de développement. Le paquet écoute sur 8081 ; `preview`
+conserve 8080 pour les essais locaux. Voir le [guide Linux](docs/deployment.md)
 pour l'installation, le domaine HTTPS et les mises à jour.
 
 ## Client Nextcloud et hébergement

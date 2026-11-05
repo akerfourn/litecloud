@@ -1,6 +1,6 @@
 # Replace the example hostname with the public hostname of this server.
 cloud.example.com {
-  reverse_proxy 127.0.0.1:8080 {
+  reverse_proxy 127.0.0.1:8081 {
     transport http {
       response_header_timeout 1h
     }

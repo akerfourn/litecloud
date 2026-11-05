@@ -34,6 +34,19 @@ if [ "$1" = configure ]; then
         echo '/var/lib/litecloud must belong to litecloud with mode 700; existing data was left intact.' >&2
         exit 1
     fi
+    if [ -L /var/lib/litecloud-migrations ]; then
+        echo '/var/lib/litecloud-migrations must not be a symbolic link.' >&2
+        exit 1
+    fi
+    if [ ! -e /var/lib/litecloud-migrations ]; then
+        install -d -o root -g root -m 700 /var/lib/litecloud-migrations
+    fi
+    if [ ! -d /var/lib/litecloud-migrations ] || \
+       [ "$(stat -c %u /var/lib/litecloud-migrations)" != 0 ] || \
+       [ "$(stat -c %a /var/lib/litecloud-migrations)" != 700 ]; then
+        echo '/var/lib/litecloud-migrations must belong to root with mode 700; existing journals were left intact.' >&2
+        exit 1
+    fi
 fi
 
 #DEBHELPER#
