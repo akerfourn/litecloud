@@ -33,29 +33,7 @@ pub fn read_user(row: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
 
 impl Database {
     pub fn open(path: &Path) -> Result<Self> {
-        let mut connection = Connection::open(path)?;
-        connection.busy_timeout(Duration::from_secs(2))?;
-        connection.execute_batch(
-            "PRAGMA journal_mode=WAL;
-             PRAGMA synchronous=FULL;
-             PRAGMA foreign_keys=ON;
-             PRAGMA trusted_schema=OFF;",
-        )?;
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version == 0 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
-            transaction.commit()?;
-        } else if version > 2 {
-            return Err(AppError::bad_request(
-                "Version de base SQLite non prise en charge.",
-            ));
-        }
-        if version < 2 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(include_str!("../migrations/002_client_name.sql"))?;
-            transaction.commit()?;
-        }
+        let connection = open_connection(path)?;
         Ok(Self {
             connection: Arc::new(Mutex::new(connection)),
             slots: Arc::new(Semaphore::new(16)),
@@ -136,4 +114,32 @@ impl Database {
         })
         .await
     }
+}
+
+pub fn open_connection(path: &Path) -> Result<Connection> {
+    let mut connection = Connection::open(path)?;
+    connection.busy_timeout(Duration::from_secs(2))?;
+    connection.execute_batch(
+        "PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=FULL;
+             PRAGMA foreign_keys=ON;
+             PRAGMA trusted_schema=OFF;
+             PRAGMA cache_size=-1024;",
+    )?;
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version == 0 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
+        transaction.commit()?;
+    } else if version > 2 {
+        return Err(AppError::bad_request(
+            "Version de base SQLite non prise en charge.",
+        ));
+    }
+    if version < 2 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(include_str!("../migrations/002_client_name.sql"))?;
+        transaction.commit()?;
+    }
+    Ok(connection)
 }

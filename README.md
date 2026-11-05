@@ -28,8 +28,10 @@ l'ensemble de ses fonctionnalités.
   export/import des identités LiteCloud.
 - Sauvegarde complète hors ligne, vérification SHA-256 et restauration vers un
   stockage neuf avec révocation automatique des anciens accès.
-- Inventaire Nextcloud en lecture seule avec correspondance explicite des
-  comptes. La migration effective reste à développer.
+- Import hors ligne des fichiers locaux Nextcloud vers un stockage neuf, avec
+  simulation et conservation des empreintes bcrypt/Argon2id compatibles.
+- Construction d'un paquet Debian avec frontend, service systemd et
+  configuration persistante ; premier démarrage explicite.
 
 ## Premier démarrage local
 
@@ -45,7 +47,7 @@ npm ci
 npm run user:add -- alice
 ```
 
-Choisir un mot de passe de 15 caractères minimum, saisi sans affichage. Aucun
+Choisir un mot de passe de 8 caractères minimum, saisi sans affichage. Aucun
 compte ni mot de passe par défaut n'est créé. Le quota initial est de 10 Gio ;
 `npm run user:add -- bob --quota-gib 20` permet de le choisir.
 
@@ -93,9 +95,9 @@ compte. En production, utiliser directement le binaire, par exemple
 `litecloud-server users add alice`. Node et Cargo ne sont pas nécessaires.
 
 Pour les données complètes : voir les [sauvegardes vérifiées](docs/backups.md)
-et l'[inventaire préalable Nextcloud](docs/migration.md). Les commandes
-`backup verify`, `backup restore` et `migration inspect` n'ouvrent pas
-l'instance courante et ne créent pas son répertoire par défaut.
+et l'[import Nextcloud](docs/migration.md). Les commandes `backup verify`,
+`backup restore` et `migration inspect/import` n'ouvrent pas l'instance courante
+et ne créent pas son répertoire par défaut.
 
 La réindexation analyse les fichiers sans charger leur contenu en mémoire.
 `--dry-run` simule la reconstruction de l'index et affiche le nombre d'entrées
@@ -147,6 +149,11 @@ répertoire du frontend pour son processus uniquement.
 Les chemins relatifs partent du répertoire courant. Aucun fichier `.env` n'est
 chargé automatiquement. Les répertoires des fichiers privés et du frontend
 doivent être séparés ; leurs imbrications sont refusées.
+
+Avec le paquet Debian, systemd et `sudo litecloud-admin` utilisent
+`/etc/litecloud/litecloud.env`. `npm run package:deb` construit le paquet dans
+Docker sur le PC de développement. Voir le [guide Linux](docs/deployment.md)
+pour l'installation, le domaine HTTPS et les mises à jour.
 
 ## Client Nextcloud et hébergement
 

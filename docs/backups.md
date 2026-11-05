@@ -23,14 +23,14 @@ destination doit être nouvelle et extérieure au stockage source. Aucun dossier
 existant n'est écrasé. Le serveur peut redémarrer après la création ; vérifier
 la copie ne nécessite pas d'ouvrir l'instance.
 
-Sous Linux, avec l'installation du guide de déploiement et un dossier de
-sauvegardes déjà réservé au compte `litecloud` :
+Sous Linux, avec le paquet Debian et un dossier de sauvegardes déjà réservé au
+compte `litecloud` :
 
 ```sh
 sudo systemctl stop litecloud
-sudo -u litecloud env LITECLOUD_DATA_DIR=/var/lib/litecloud /opt/litecloud/litecloud-server backup create /sauvegardes/instance-2026-11-04
+sudo litecloud-admin backup create /sauvegardes/instance-2026-11-04
 sudo systemctl start litecloud
-sudo -u litecloud /opt/litecloud/litecloud-server backup verify /sauvegardes/instance-2026-11-04
+sudo litecloud-admin backup verify /sauvegardes/instance-2026-11-04
 ```
 
 Contrôler le succès de chaque commande avant de poursuivre. Aucune planification

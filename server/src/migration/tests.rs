@@ -2,7 +2,7 @@ use std::path::Path;
 
 use super::{inspect, mapping};
 
-fn write_mapping(path: &Path, users: serde_json::Value) {
+pub(super) fn write_mapping(path: &Path, users: serde_json::Value) {
     std::fs::write(
         path,
         serde_json::to_vec(&serde_json::json!({"version": 1, "users": users}))

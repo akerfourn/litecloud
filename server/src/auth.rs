@@ -152,8 +152,10 @@ pub async fn login(
         .as_ref()
         .map(|(_, hash)| hash.clone())
         .unwrap_or_else(|| state.dummy_hash.to_string());
-    let (valid, _permit) = verify_password(password, hash, permit).await?;
-    let (user, verified_hash) = found.filter(|_| valid).ok_or_else(AppError::unauthorized)?;
+    let (checked, _permit) = verify_password(password, hash, permit, Some(state.random()?)).await?;
+    let (user, verified_hash) = found
+        .filter(|_| checked.valid)
+        .ok_or_else(AppError::unauthorized)?;
     let token = Zeroizing::new(state.random()?);
     let hash = digest(&token);
     let id = user.id.clone();
@@ -170,6 +172,12 @@ pub async fn login(
             )?;
             if !still_valid {
                 return Err(AppError::unauthorized());
+            }
+            if let Some(replacement) = checked.replacement {
+                transaction.execute(
+                    "UPDATE users SET password_hash = ?1 WHERE id = ?2",
+                    params![replacement, id],
+                )?;
             }
             transaction.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now])?;
             transaction.execute(
@@ -241,8 +249,8 @@ pub async fn change_password(
         .user_by_name(identity.user.username)
         .await?
         .ok_or_else(AppError::unauthorized)?;
-    let (valid, permit) = verify_password(current, old_hash.clone(), permit).await?;
-    if !valid {
+    let (checked, permit) = verify_password(current, old_hash.clone(), permit, None).await?;
+    if !checked.valid {
         return Err(AppError::unauthorized());
     }
     let salt = state.random()?;

@@ -13,6 +13,8 @@ use crate::{
     paths::validate_path,
 };
 
+pub mod files;
+
 pub const MAX_NODES: usize = 2_000_000;
 
 pub struct LockedData {
@@ -110,40 +112,7 @@ pub struct NewDirectory {
 
 impl NewDirectory {
     pub fn create(path: &Path, forbidden: &Path) -> Result<Self> {
-        let absolute = std::path::absolute(path)?;
-        let name = absolute
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| AppError::bad_request("Destination invalide."))?
-            .to_owned();
-        validate_path(&name, false)?;
-        let parent_path = absolute
-            .parent()
-            .ok_or_else(|| AppError::bad_request("Destination invalide."))?
-            .canonicalize()?;
-        let forbidden_path = forbidden.canonicalize()?;
-        if parent_path.starts_with(&forbidden_path) {
-            return Err(AppError::bad_request(
-                "La destination doit être extérieure au répertoire source.",
-            ));
-        }
-        let forbidden =
-            same_file::Handle::from_file(open_directory(&forbidden_path)?.into_std_file())?;
-        for ancestor in parent_path.ancestors() {
-            let candidate = match same_file::Handle::from_path(ancestor) {
-                Ok(candidate) => candidate,
-                // Traversable system parents need not grant directory reads.
-                // The copy traversal also rejects the fresh destination by identity.
-                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => continue,
-                Err(error) => return Err(error.into()),
-            };
-            if candidate == forbidden {
-                return Err(AppError::bad_request(
-                    "La destination doit être extérieure au répertoire source.",
-                ));
-            }
-        }
-        let parent = open_directory(&parent_path)?;
+        let (parent, parent_path, name) = prepare_destination(path, forbidden)?;
         // Reserve a fresh name before acquiring ownership of cleanup.
         let mut builder = DirBuilder::new();
         builder.recursive(false);
@@ -185,9 +154,64 @@ impl Drop for NewDirectory {
         }
         self.directory.take();
         if let Err(error) = self.parent.remove_dir_all(&self.name) {
-            tracing::error!(kind = ?error.kind(), "incomplete backup destination cleanup failed");
+            tracing::error!(kind = ?error.kind(), "incomplete offline destination cleanup failed");
         }
     }
+}
+
+pub fn validate_destination(path: &Path, forbidden: &Path) -> Result<()> {
+    prepare_destination(path, forbidden).map(|_| ())
+}
+
+fn prepare_destination(path: &Path, forbidden: &Path) -> Result<(Dir, PathBuf, String)> {
+    let absolute = std::path::absolute(path)?;
+    let name = absolute
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| AppError::bad_request("Destination invalide."))?
+        .to_owned();
+    validate_path(&name, false)?;
+    let parent_path = absolute
+        .parent()
+        .ok_or_else(|| AppError::bad_request("Destination invalide."))?
+        .canonicalize()?;
+    let forbidden_path = forbidden.canonicalize()?;
+    if parent_path.starts_with(&forbidden_path) {
+        return Err(AppError::bad_request(
+            "La destination doit être extérieure au répertoire source.",
+        ));
+    }
+    check_ancestors(&parent_path, &forbidden_path)?;
+    let parent = open_directory(&parent_path)?;
+    match parent.symlink_metadata(&name) {
+        Ok(_) => {
+            return Err(AppError::bad_request(
+                "La destination doit être un nouveau répertoire.",
+            ));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    Ok((parent, parent_path, name))
+}
+
+fn check_ancestors(parent: &Path, forbidden: &Path) -> Result<()> {
+    let forbidden = same_file::Handle::from_file(open_directory(forbidden)?.into_std_file())?;
+    for ancestor in parent.ancestors() {
+        let candidate = match same_file::Handle::from_path(ancestor) {
+            Ok(candidate) => candidate,
+            // Traversable system parents need not grant directory reads.
+            // Copy traversals also reject the fresh destination by identity.
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => continue,
+            Err(error) => return Err(error.into()),
+        };
+        if candidate == forbidden {
+            return Err(AppError::bad_request(
+                "La destination doit être extérieure au répertoire source.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub fn validate_relative(path: &str) -> Result<()> {

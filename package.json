@@ -28,6 +28,7 @@
     "format": "prettier --write . && node scripts/cargo.mjs fmt --all",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings 0",
+    "package:deb": "node scripts/package-deb.mjs",
     "preview": "node scripts/preview.mjs run --release --locked -p litecloud-server",
     "test": "npm run test:scripts && npm run test --workspace @litecloud/web",
     "test:scripts": "node --test scripts/*.test.mjs",

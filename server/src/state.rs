@@ -56,6 +56,15 @@ impl AppState {
             ));
         }
         secure_directory(&config.data_dir, created)?;
+        match fs::symlink_metadata(config.data_dir.join(".migration-pending")) {
+            Ok(_) => {
+                return Err(AppError::bad_request(
+                    "Migration inachevée : ce stockage ne doit pas être démarré. Recommencez l'import vers un dossier neuf.",
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
         if let Some(web) = &config.web_dir {
             let data = config.data_dir.canonicalize()?;
             let web = web.canonicalize()?;

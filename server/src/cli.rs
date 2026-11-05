@@ -3,14 +3,17 @@ use crate::{
     database::User,
     error::{AppError, Result},
     files, maintenance,
-    security::{hash_password, validate_username},
+    security::{
+        MIN_PASSWORD_CHARACTERS, hash_password, validate_password, validate_stored_hash,
+        validate_username,
+    },
     state::AppState,
 };
 use clap::{Parser, Subcommand};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
-    io::{self, BufRead, Read},
+    io::{self, BufRead, Read, Write},
     path::PathBuf,
 };
 use zeroize::Zeroizing;
@@ -66,6 +69,9 @@ pub enum UserCommand {
         password_stdin: bool,
     },
     Disable {
+        username: String,
+    },
+    Enable {
         username: String,
     },
     List,
@@ -146,6 +152,11 @@ pub async fn run_migration(command: MigrationCommand) -> Result<()> {
     if json {
         serde_json::to_writer(io::stdout().lock(), &report).map_err(|_| AppError::internal())?;
         println!();
+    } else if report.operation == "import" {
+        println!(
+            "Import terminé : {} fichiers, {} dossiers, {} octets. Comptes inactifs ; utilisez users enable après vérification de leurs accès.",
+            report.totals.files, report.totals.directories, report.totals.bytes
+        );
     } else {
         println!(
             "Inventaire uniquement : {} fichiers, {} dossiers, {} octets ; {} quotas dépassés. Aucun compte ni fichier importé.",
@@ -200,6 +211,28 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                 })
                 .await?;
             println!("Mot de passe remplacé ; sessions et appareils révoqués. Compte activé.");
+        }
+        UserCommand::Enable { username } => {
+            state
+                .db
+                .call(move |db| {
+                    let hash: String = db
+                        .query_row(
+                            "SELECT password_hash FROM users WHERE username = ?1",
+                            [&username],
+                            |row| row.get(0),
+                        )
+                        .optional()?
+                        .ok_or_else(|| AppError::bad_request("Utilisateur introuvable."))?;
+                    validate_stored_hash(&hash)?;
+                    db.execute(
+                        "UPDATE users SET enabled = 1 WHERE username = ?1",
+                        [username],
+                    )?;
+                    Ok(())
+                })
+                .await?;
+            println!("Compte activé ; mot de passe conservé.");
         }
         UserCommand::Disable { username } => {
             state
@@ -303,14 +336,25 @@ fn read_password(stdin: bool) -> Result<Zeroizing<String>> {
         }
         return Ok(password);
     }
-    let password = Zeroizing::new(rpassword::prompt_password(
-        "Mot de passe (15 caractères minimum) : ",
-    )?);
-    let confirmation = Zeroizing::new(rpassword::prompt_password("Confirmer : ")?);
+    let password = prompt_password(&format!(
+        "Mot de passe ({MIN_PASSWORD_CHARACTERS} caractères minimum) : "
+    ))?;
+    validate_password(&password)?;
+    let confirmation = prompt_password("Confirmer : ")?;
     if *password != *confirmation {
         return Err(AppError::bad_request("Les mots de passe diffèrent."));
     }
     Ok(password)
+}
+
+fn prompt_password(prompt: &str) -> io::Result<Zeroizing<String>> {
+    // Rust's console writer preserves Unicode independently of the Windows code page.
+    {
+        let mut output = io::stderr().lock();
+        output.write_all(prompt.as_bytes())?;
+        output.flush()?;
+    }
+    Ok(Zeroizing::new(rpassword::read_password()?))
 }
 
 async fn import_users(state: &AppState, path: PathBuf) -> Result<()> {

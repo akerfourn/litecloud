@@ -98,7 +98,8 @@ expirées sont nettoyées lors de l'ouverture d'un nouvel envoi.
 ## Authentification et isolation
 
 - Comptes créés depuis une commande locale, sans inscription publique ni mot de
-  passe par défaut. Mots de passe de 15 caractères minimum, maximum 1024 octets.
+  passe par défaut. Mots de passe de 8 caractères minimum, maximum 1024 octets.
+  Une phrase de passe longue et unique reste conseillée pour un accès distant.
 - Argon2id avec les paramètres natifs de la bibliothèque retenue : 19 Mio, deux
   passes, un degré de parallélisme. Un seul calcul de mot de passe à la fois et
   une limite globale de 30 tentatives de connexion par minute.
@@ -192,13 +193,17 @@ du rapport ; `--json` expose les champs `dry_run`, `entries` (hors racine) et
 Une base complète permet de retrouver les vérificateurs natifs. Les fichiers
 seuls ne permettent pas de reconstruire les mots de passe, les droits
 historiques ou tous les identifiants de synchronisation. Une récupération
-partielle peut imposer une nouvelle synchronisation des clients. L'import de
-données Nextcloud et la vérification de ses anciennes empreintes ne sont pas
-encore implémentés. `migration inspect` réalise seulement un inventaire en
-lecture seule des comptes explicitement sélectionnés, sans lire les contenus ni
-déduire des identités depuis les dossiers techniques. Les marqueurs usuels de
-chiffrement sont refusés ; leur absence ne garantit pas des contenus en clair.
-Voir les [limites de cet inventaire](migration.md).
+partielle peut imposer une nouvelle synchronisation des clients.
+`migration inspect` inventorie les comptes Nextcloud explicitement choisis.
+`migration import` valide les empreintes compatibles, copie les fichiers en flux
+vers une destination neuve et indexe les comptes inactifs dans une transaction.
+Un marqueur persistant interdit de servir un import interrompu. Les helpers de
+copie, permissions et destination neuve sont partagés avec les sauvegardes pour
+garder les mêmes garanties de nettoyage et de confinement. Les empreintes
+héritées sont bornées en coût et converties à la première connexion compatible
+réussie. Les marqueurs usuels de chiffrement sont refusés ; leur absence ne
+garantit pas des contenus en clair. Voir les
+[formats et limites de l'import](migration.md).
 
 ## Dépendances ajoutées
 
@@ -211,6 +216,8 @@ Voir les [limites de cet inventaire](migration.md).
   copie.
 - `argon2`, `getrandom`, `sha2`, `zeroize` : primitives éprouvées pour les mots
   de passe, les secrets et leurs empreintes, sans cryptographie maison.
+- `bcrypt` : vérification des empreintes Nextcloud `1|$2y$` lors d'une connexion
+  après import ; aucun nouveau mot de passe n'utilise bcrypt.
 - `roxmltree` : analyse XML bornée pour WebDAV, avec DTD désactivées.
 - `url`, `percent-encoding`, `base64`, `httpdate`, `mime_guess` : traitement
   explicite des formats nécessaires aux protocoles, sans parseur HTTP bricolé.

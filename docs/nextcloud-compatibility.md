@@ -66,19 +66,18 @@ reste indépendant de la base. Le manifeste natif d'identités permet de
 reconstruire des comptes inactifs et `reindex` reconstruit les métadonnées de
 fichiers.
 
-**L'import Nextcloud reste à développer.** Le futur outil devra inventorier la
-source sans l'altérer, vérifier les correspondances entre comptes et
-répertoires, résoudre les collisions et ne pas traiter tous les noms de dossiers
-comme des utilisateurs. Une source chiffrée ou externe devra être identifiée
-explicitement.
+L'[import hors ligne](migration.md) copie les fichiers locaux choisis vers un
+stockage neuf, avec correspondance explicite des comptes et quotas. Il refuse
+les liens, les marqueurs de chiffrement et les destinations existantes. Il
+reprend les empreintes bcrypt/Argon2id Nextcloud prises en charge depuis un
+export privé `users.jsonl`, sans mot de passe en clair ni accès à la base
+Nextcloud. Les comptes restent inactifs jusqu'à vérification puis activation.
 
-Les dossiers seuls permettent de reprendre le contenu et de l'associer à de
-nouveaux comptes. Conserver les anciens accès exige un export complémentaire des
-comptes, de leurs empreintes et éventuellement de la configuration nécessaire à
-leur vérification. Le format devra être vérifié pour la version source. En cas
-d'incompatibilité, de nouveaux accès seront attribués ; aucun mot de passe ne
-sera reconstruit en clair. Les sessions et jetons Nextcloud ne sont pas supposés
-portables.
+Partages, versions, corbeille Nextcloud, stockages externes et MFA ne sont pas
+repris. Les identifiants de fichiers, sessions et jetons Nextcloud ne sont pas
+portables : reconnecter les clients et vérifier leur comportement sur les
+nouvelles identités. Deux serveurs actifs ne doivent pas partager les mêmes
+fichiers en écriture.
 
 ## Essai d'ensemble attendu
 

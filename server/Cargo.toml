@@ -9,6 +9,7 @@ version.workspace = true
 argon2 = { version = "0.5.3", features = ["std"] }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
 base64 = "0.22"
+bcrypt = "0.19.3"
 cap-std = "4.0.3"
 clap = { version = "4", features = ["derive"] }
 futures-util = "0.3"

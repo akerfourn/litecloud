@@ -1,0 +1,6 @@
+This is a private, unreleased package of LiteCloud.
+No redistribution license has been declared for this project.
+This file does not grant a license to distribute the project.
+
+Third-party dependencies retain their respective licenses. Cargo.lock and
+package-lock.json identify the dependencies used to build this package.

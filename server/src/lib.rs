@@ -12,6 +12,7 @@ mod maintenance;
 mod migration;
 mod native;
 mod ocs;
+mod offline;
 mod paths;
 mod security;
 mod state;

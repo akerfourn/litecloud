@@ -1,0 +1,14 @@
+Source: litecloud
+Section: net
+Priority: optional
+Maintainer: LiteCloud local packaging <root@localhost>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: litecloud
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, adduser, systemd, util-linux
+Description: Small personal file server with Nextcloud client compatibility
+ Rust server, bundled SQLite, web interface and offline administration tools.
+ The service must be configured and started explicitly after installation.

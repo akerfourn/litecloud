@@ -6,13 +6,12 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 
 use crate::error::{AppError, Result};
+use crate::offline::{self as paths, files};
 use files::Modified;
 use manifest::{MANIFEST, MAX_MANIFEST_BYTES, Record, Snapshot, Stats};
 use paths::{LockedData, MAX_NODES, NewDirectory, open_directory};
 
-mod files;
 mod manifest;
-mod paths;
 #[cfg(test)]
 mod tests;
 
@@ -80,19 +79,6 @@ fn require_dataset(directory: &Dir) -> Result<()> {
     Ok(())
 }
 
-fn directory_record(destination: &Dir, path: &str, modified: Modified) -> Result<()> {
-    paths::private_directory(destination, path)?;
-    #[cfg(unix)]
-    {
-        let file = destination.open(path)?.into_std();
-        file.set_modified(modified.time()?)?;
-        file.sync_all()?;
-    }
-    #[cfg(not(unix))]
-    let _ = modified;
-    Ok(())
-}
-
 fn create(source: &Path, output: &Path) -> Result<Report> {
     let source = LockedData::open(source)?;
     require_dataset(&source.directory)?;
@@ -114,7 +100,7 @@ fn create(source: &Path, output: &Path) -> Result<Report> {
         &mut |path, metadata| {
             let modified = Modified::from_time(metadata.modified()?.into_std())?;
             let record = if metadata.is_dir() {
-                directory_record(&payload, path, modified)?;
+                files::directory(&payload, path, modified)?;
                 Record {
                     directory: true,
                     size: 0,
@@ -255,7 +241,7 @@ fn restore_verified(verified: Verified, source: &Path, destination: &Path) -> Re
                 ));
             }
             if record.directory {
-                directory_record(target.directory(), path, record.modified)?;
+                files::directory(target.directory(), path, record.modified)?;
             } else {
                 let (size, hash) =
                     files::copy(&verified.payload, target.directory(), path, record.modified)?;

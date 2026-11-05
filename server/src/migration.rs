@@ -2,9 +2,13 @@ use std::{
     collections::HashSet,
     io::Read,
     path::{Path, PathBuf},
+    time::UNIX_EPOCH,
 };
 
-use cap_std::{ambient_authority, fs::Dir};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, Metadata},
+};
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +19,10 @@ use crate::{
     storage::{MAX_ENTRIES, MAX_OBJECTS, disk_path},
 };
 
+mod credentials;
+mod import;
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +32,17 @@ pub enum MigrationCommand {
     Inspect {
         source: PathBuf,
         mapping: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Copier les comptes et fichiers locaux vers un stockage LiteCloud neuf.
+    Import {
+        source: PathBuf,
+        mapping: PathBuf,
+        accounts: PathBuf,
+        destination: PathBuf,
+        #[arg(long)]
+        dry_run: bool,
         #[arg(long)]
         json: bool,
     },
@@ -63,6 +82,7 @@ struct Inventory {
 #[derive(Debug, Serialize)]
 pub struct Report {
     version: u32,
+    pub operation: &'static str,
     users: Vec<Inventory>,
     pub totals: Totals,
     pub quotas_exceeded: usize,
@@ -75,6 +95,27 @@ pub fn execute(command: MigrationCommand) -> Result<(Report, bool)> {
             mapping,
             json,
         } => Ok((inspect(&source, &mapping)?, json)),
+        MigrationCommand::Import {
+            source,
+            mapping,
+            accounts,
+            destination,
+            dry_run,
+            json,
+        } => {
+            let secrets = crate::security::Secrets::default();
+            Ok((
+                import::run(
+                    &source,
+                    &mapping,
+                    &accounts,
+                    &destination,
+                    dry_run,
+                    &secrets,
+                )?,
+                json,
+            ))
+        }
     }
 }
 
@@ -159,6 +200,7 @@ fn inspect(source: &Path, map: &Path) -> Result<Report> {
     refuse_encryption(&root)?;
     let mut report = Report {
         version: 1,
+        operation: "inspect",
         users: Vec::new(),
         totals: Totals::default(),
         quotas_exceeded: 0,
@@ -169,7 +211,14 @@ fn inspect(source: &Path, map: &Path) -> Result<Report> {
         let files = child_directory(&home, "files")?;
         let mut totals = Totals::default();
         let mut remaining = MAX_OBJECTS;
-        scan(&files, "", &mut remaining, &mut totals)?;
+        scan(
+            &files,
+            "",
+            &mut remaining,
+            &mut totals,
+            None,
+            &mut |_, _| Ok(()),
+        )?;
         let quota_exceeded = totals.bytes > account.quota;
         report.totals.files += totals.files;
         report.totals.directories += totals.directories;
@@ -190,7 +239,14 @@ fn inspect(source: &Path, map: &Path) -> Result<Report> {
     Ok(report)
 }
 
-fn scan(root: &Dir, path: &str, remaining: &mut usize, totals: &mut Totals) -> Result<()> {
+fn scan(
+    root: &Dir,
+    path: &str,
+    remaining: &mut usize,
+    totals: &mut Totals,
+    forbidden: Option<&same_file::Handle>,
+    visit: &mut impl FnMut(&str, &Metadata) -> Result<()>,
+) -> Result<()> {
     for (count, item) in root.read_dir(disk_path(path))?.enumerate() {
         if count >= MAX_ENTRIES || *remaining == 0 {
             return Err(AppError::bad_request(
@@ -214,9 +270,24 @@ fn scan(root: &Dir, path: &str, remaining: &mut usize, totals: &mut Totals) -> R
                 "Liens et fichiers spéciaux interdits dans la source.",
             ));
         }
+        modified_seconds(&metadata)?;
+        if metadata.len() > i64::MAX as u64 {
+            return Err(AppError::bad_request(
+                "Fichier trop volumineux pour l'index.",
+            ));
+        }
         if metadata.is_dir() {
+            if let Some(forbidden) = forbidden {
+                let identity =
+                    same_file::Handle::from_file(root.open_dir(&child)?.into_std_file())?;
+                if identity == *forbidden {
+                    return Err(AppError::bad_request(
+                        "La destination se trouve dans la source.",
+                    ));
+                }
+            }
             totals.directories += 1;
-            scan(root, &child, remaining, totals)?;
+            scan(root, &child, remaining, totals, forbidden, visit)?;
         } else {
             totals.files += 1;
             totals.bytes = totals
@@ -224,6 +295,19 @@ fn scan(root: &Dir, path: &str, remaining: &mut usize, totals: &mut Totals) -> R
                 .checked_add(metadata.len())
                 .ok_or_else(|| AppError::bad_request("Volume du compte trop important."))?;
         }
+        visit(&child, &metadata)?;
     }
     Ok(())
+}
+
+fn modified_seconds(metadata: &Metadata) -> Result<i64> {
+    let seconds = metadata
+        .modified()?
+        .into_std()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| {
+            AppError::bad_request("Date de fichier antérieure à 1970 non prise en charge.")
+        })?
+        .as_secs();
+    i64::try_from(seconds).map_err(|_| AppError::bad_request("Date de fichier trop éloignée."))
 }

@@ -1,0 +1,30 @@
+[Unit]
+Description=LiteCloud personal file storage
+After=network.target
+ConditionPathExists=/etc/litecloud/litecloud.env
+
+[Service]
+Type=simple
+User=litecloud
+Group=litecloud
+WorkingDirectory=/var/lib/litecloud
+EnvironmentFile=/etc/litecloud/litecloud.env
+ExecStart=/usr/bin/litecloud-server serve
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/litecloud
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=true
+LimitNOFILE=1024
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

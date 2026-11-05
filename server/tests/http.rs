@@ -141,6 +141,85 @@ async fn json_body(response: Response) -> Value {
 }
 
 #[tokio::test]
+async fn test_password_should_accept_eight_characters_and_reject_shorter_changes_without_revoking_access()
+ {
+    let fixture = Fixture::new(100_000).await;
+    fixture
+        .state
+        .create_user(
+            "carol".to_owned(),
+            Zeroizing::new("testpass".to_owned()),
+            10_000,
+        )
+        .await
+        .expect("eight-character password accepted for account creation");
+    let response = fixture
+        .post(
+            "/api/v1/auth/login",
+            "",
+            json!({"username": "carol", "password": "testpass"}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookie = response.headers()["set-cookie"]
+        .to_str()
+        .expect("session cookie")
+        .split(';')
+        .next()
+        .expect("cookie pair")
+        .to_owned();
+
+    let rejected = fixture
+        .post(
+            "/api/v1/auth/password",
+            &cookie,
+            json!({"current_password": "testpass", "new_password": "short-7"}),
+        )
+        .await;
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        json_body(rejected).await["error"]
+            .as_str()
+            .expect("validation message")
+            .contains("8 caractères")
+    );
+    assert_eq!(
+        fixture
+            .send("GET", "/api/v1/auth/me", &cookie, &[], "")
+            .await
+            .status(),
+        StatusCode::OK
+    );
+
+    let changed = fixture
+        .post(
+            "/api/v1/auth/password",
+            &cookie,
+            json!({"current_password": "testpass", "new_password": "new-pass"}),
+        )
+        .await;
+    assert_eq!(changed.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        fixture
+            .send("GET", "/api/v1/auth/me", &cookie, &[], "")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        fixture
+            .post(
+                "/api/v1/auth/login",
+                "",
+                json!({"username": "carol", "password": "new-pass"})
+            )
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
 async fn test_native_files_should_roundtrip_and_restore_when_authenticated() {
     let f = Fixture::new(100_000).await;
     let alice = f.login("alice").await;

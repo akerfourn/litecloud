@@ -53,6 +53,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  debian:
+    name: Debian package (amd64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.15.0
+      - name: Build and verify the Debian package in disposable containers
+        run: npm run package:deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: litecloud-debian-amd64
+          path: target/packages/*.deb
+          if-no-files-found: error
+          retention-days: 14
+
   frontend:
     name: TypeScript
     runs-on: ubuntu-latest

@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+
+%:
+	dh $@
+
+# Compilation and tests run in the builder before packaging these artifacts.
+override_dh_auto_configure:
+override_dh_auto_build:
+override_dh_auto_test:
+override_dh_auto_install:
+
+override_dh_installsystemd:
+	dh_installsystemd --no-enable --no-start --no-restart-after-upgrade
+
+override_dh_fixperms:
+	dh_fixperms
+	chmod 600 debian/litecloud/etc/litecloud/litecloud.env

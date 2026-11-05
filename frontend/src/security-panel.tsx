@@ -134,7 +134,8 @@ export function SecurityPanel({ onPasswordChanged }: { onPasswordChanged: () => 
         <section className="card">
           <h2>Changer mon mot de passe</h2>
           <p className="muted">
-            Cette action déconnecte toutes les sessions et révoque tous les appareils.
+            Cette action déconnecte toutes les sessions et révoque tous les appareils. Choisissez au
+            moins 8 caractères ; une phrase de passe longue et unique est conseillée.
           </p>
           <form onSubmit={handlePassword}>
             <label>
@@ -154,7 +155,7 @@ export function SecurityPanel({ onPasswordChanged }: { onPasswordChanged: () => 
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={15}
+                minLength={8}
                 maxLength={1024}
               />
             </label>
@@ -165,7 +166,7 @@ export function SecurityPanel({ onPasswordChanged }: { onPasswordChanged: () => 
                 type="password"
                 autoComplete="new-password"
                 required
-                minLength={15}
+                minLength={8}
                 maxLength={1024}
               />
             </label>

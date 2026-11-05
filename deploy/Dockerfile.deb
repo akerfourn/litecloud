@@ -1,0 +1,45 @@
+FROM node:24.15.0-bookworm-slim AS web
+WORKDIR /build
+COPY package.json package-lock.json ./
+COPY frontend/package.json ./frontend/
+RUN npm ci --no-audit --no-fund
+COPY frontend ./frontend
+RUN npm run build:web
+
+FROM rust:1.99.1-bookworm AS package
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential debhelper fakeroot \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY server ./server
+ARG TARGETARCH
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=litecloud-target-${TARGETARCH},target=/cargo-target \
+    CARGO_TARGET_DIR=/cargo-target cargo test --workspace --locked \
+    && CARGO_TARGET_DIR=/cargo-target cargo build --release --locked -p litecloud-server \
+    && mkdir -p target/release \
+    && cp /cargo-target/release/litecloud-server target/release/
+COPY --from=web /build/frontend/dist ./frontend/dist
+COPY debian ./debian
+COPY deploy ./deploy
+COPY docs ./docs
+COPY package-lock.json ./
+RUN find debian -type f -exec chmod 644 {} + \
+    && chmod 755 debian/rules debian/litecloud.postinst deploy/litecloud-admin \
+    && chmod 600 deploy/litecloud.env \
+    && dpkg-buildpackage -b -us -uc \
+    && mkdir /out \
+    && cp /litecloud_*.deb /out/
+
+FROM debian:bookworm-slim AS check
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl python3 systemd \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=package /out/ /packages/
+COPY deploy/check-deb.sh /check-deb.sh
+RUN touch /.litecloud-package-check \
+    && LITECLOUD_PACKAGE_CHECK=isolated-container bash /check-deb.sh /packages/*.deb
+
+FROM scratch AS artifact
+COPY --from=check /packages/ /

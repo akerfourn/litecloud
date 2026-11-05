@@ -1,0 +1,34 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ $EUID != 0 ]]; then
+    echo 'Use sudo litecloud-admin <command>.' >&2
+    exit 1
+fi
+
+configuration=/etc/litecloud/litecloud.env
+if [[ ! -f $configuration || -L $configuration ]] || \
+   [[ $(stat -c %u "$configuration") != 0 ]] || \
+   (( (8#$(stat -c %a "$configuration") & 077) != 0 )); then
+    echo '/etc/litecloud/litecloud.env must be a regular root-owned file with mode 600.' >&2
+    exit 1
+fi
+
+# Administrators control this protected file; keep assignments compatible with EnvironmentFile.
+# shellcheck source=/dev/null
+source "$configuration"
+
+if [[ ${LITECLOUD_DATA_DIR:?Missing LITECLOUD_DATA_DIR} != /* ]] || \
+   [[ ${LITECLOUD_WEB_DIR:?Missing LITECLOUD_WEB_DIR} != /* ]]; then
+    echo 'LITECLOUD_DATA_DIR and LITECLOUD_WEB_DIR must be absolute paths.' >&2
+    exit 1
+fi
+
+exec /usr/sbin/runuser -u litecloud -- /usr/bin/env -i \
+    PATH=/usr/bin:/bin \
+    LITECLOUD_DATA_DIR="$LITECLOUD_DATA_DIR" \
+    LITECLOUD_LISTEN="${LITECLOUD_LISTEN:?Missing LITECLOUD_LISTEN}" \
+    LITECLOUD_MAX_UPLOAD_BYTES="${LITECLOUD_MAX_UPLOAD_BYTES:?Missing LITECLOUD_MAX_UPLOAD_BYTES}" \
+    LITECLOUD_PUBLIC_URL="${LITECLOUD_PUBLIC_URL:?Missing LITECLOUD_PUBLIC_URL}" \
+    LITECLOUD_WEB_DIR="$LITECLOUD_WEB_DIR" \
+    /usr/bin/litecloud-server "$@"

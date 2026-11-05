@@ -6,7 +6,7 @@ use std::{
 use cap_std::fs::Dir;
 use sha2::{Digest, Sha256};
 
-use super::paths::{new_file, private_directory};
+use super::{new_file, private_directory};
 use crate::{
     error::{AppError, Result},
     security::hex,
@@ -55,6 +55,19 @@ impl Modified {
         time.and_then(|time| time.checked_add(Duration::from_nanos(u64::from(self.nanos))))
             .ok_or_else(|| AppError::bad_request("Date de sauvegarde invalide."))
     }
+}
+
+pub fn directory(destination: &Dir, path: &str, modified: Modified) -> Result<()> {
+    private_directory(destination, path)?;
+    #[cfg(unix)]
+    {
+        let file = destination.open(path)?.into_std();
+        file.set_modified(modified.time()?)?;
+        file.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    let _ = modified;
+    Ok(())
 }
 
 pub fn copy(

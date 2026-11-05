@@ -115,7 +115,7 @@ Avant le premier démarrage, créer un compte local :
 npm run user:add -- alice
 ```
 
-Le mot de passe demande au moins 15 caractères et n'est pas affiché. Les
+Le mot de passe demande au moins 8 caractères et n'est pas affiché. Les
 commandes d'administration exigent que le backend soit arrêté.
 
 Terminal 1, backend :
