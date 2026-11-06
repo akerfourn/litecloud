@@ -578,7 +578,7 @@ h2 {
   background: transparent;
   font-size: 11px;
   font-weight: 500;
-  padding: 4px 0;
+  padding: 7px 12px;
   color: var(--muted);
   overflow-wrap: anywhere;
   text-align: left;
@@ -630,12 +630,68 @@ h2 {
   gap: 13px;
   align-items: center;
 }
-.view-controls select {
-  background: transparent;
-  border: 0;
-  padding: 8px 20px 8px 0;
+.select {
+  position: relative;
+  min-width: 162px;
+}
+.select-trigger {
+  width: 100%;
+  justify-content: space-between;
+  padding: 10px 12px;
   font-size: 11px;
+  font-weight: 500;
   color: var(--muted);
+}
+.select-trigger > .icon {
+  width: 13px;
+  height: 13px;
+  rotate: 90deg;
+  transition: rotate 0.18s ease;
+}
+.select-trigger[aria-expanded='true'] > .icon {
+  rotate: -90deg;
+}
+.select-options {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 10;
+  min-width: 100%;
+  width: max-content;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px #10271e26;
+  animation: slide-up 0.15s ease-out;
+}
+.select-options [role='option'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  padding: 10px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.select-options [data-active='true'] {
+  background: var(--surface-soft);
+  color: var(--text);
+}
+.select-options [aria-selected='true'] {
+  color: var(--green-ink);
+  background: var(--green-soft);
+  font-weight: 600;
+}
+.select-options .icon {
+  width: 14px;
+  height: 14px;
+  visibility: hidden;
+}
+.select-options [aria-selected='true'] .icon {
+  visibility: visible;
 }
 .view-switch {
   display: flex;
@@ -1256,6 +1312,147 @@ dialog .button-row {
 .login-emblem .icon {
   width: 25px;
   height: 25px;
+}
+.transfer-dialog {
+  width: min(600px, calc(100% - 32px));
+}
+.transfer-heading {
+  display: flex;
+  gap: 15px;
+  align-items: center;
+  min-width: 0;
+}
+.transfer-heading > div {
+  min-width: 0;
+}
+.transfer-heading .dialog-emblem {
+  flex-shrink: 0;
+}
+.transfer-heading p {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+.transfer-dialog fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.transfer-dialog legend {
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.transfer-dialog form > .muted {
+  margin: -10px 0 0;
+  font-size: 12px;
+}
+.folder-picker {
+  height: clamp(180px, 32dvh, 310px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px;
+}
+.folder-tree,
+.folder-tree ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.folder-tree ul {
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+.folder-tree-row {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin: 3px 0;
+}
+.folder-tree-row button {
+  border: 0;
+  background: transparent;
+  padding: 9px;
+  font-size: 12px;
+}
+.folder-tree-toggle {
+  flex-shrink: 0;
+}
+.folder-tree-toggle > .icon {
+  width: 12px;
+  height: 12px;
+}
+.folder-tree-toggle[aria-expanded='true'] > .icon {
+  rotate: 90deg;
+}
+.folder-tree-choice {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+}
+.folder-tree-choice > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-tree-choice > .icon {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.folder-tree-choice .folder-tree-check {
+  visibility: hidden;
+  margin-left: auto;
+  width: 13px;
+  color: var(--green-ink);
+}
+.folder-tree-choice[aria-pressed='true'] {
+  background: var(--green-soft);
+  color: var(--green-ink);
+}
+.folder-tree-choice[aria-pressed='true'] .folder-tree-check {
+  visibility: visible;
+}
+.folder-tree-row button:disabled {
+  cursor: not-allowed;
+}
+.folder-tree-status {
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.folder-tree-status p {
+  margin: 0 0 8px;
+}
+.transfer-destination {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 12px 0 20px;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.transfer-destination .icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+[draggable='true'] {
+  cursor: grab;
+}
+[data-drop-target='true'] {
+  outline: 2px solid var(--green);
+  outline-offset: -2px;
+  background: var(--green-soft) !important;
 }
 .preview-dialog {
   width: min(950px, calc(100% - 40px));

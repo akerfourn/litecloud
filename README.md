@@ -20,6 +20,9 @@ l'ensemble de ses fonctionnalités.
   Les versions remplacées sont également conservées dans la corbeille.
 - Interface adaptative, thèmes clair/sombre, vues liste/grille, recherche et
   filtres locaux. Aperçus d'images et de textes chargés à la demande.
+- Déplacement par glisser-déposer sur un dossier ou le fil d'Ariane,
+  confirmation et choix de destination dans une arborescence chargée à la
+  demande. Sélecteur de tri adapté aux thèmes et utilisable au clavier.
 - Jetons d'application indépendants et révocables, Login Flow v2 Nextcloud,
   découverte `/status.php`, capacités OCS et informations utilisateur.
 - WebDAV et téléversements découpés v2, y compris la liste et la suppression de

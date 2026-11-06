@@ -11,6 +11,9 @@ import { useFileView } from './preferences';
 import { useFileList } from './use-file-list';
 import { FileWelcome } from './file-welcome';
 import { useFileDrop } from './use-file-drop';
+import { useFileMove } from './use-file-move';
+import { TransferDialog } from './transfer-dialog';
+import { parentPath } from './file-transfer';
 
 interface BrowserProps {
   revision: number;
@@ -43,6 +46,10 @@ export function FileBrowser({
     enqueue(files, directory);
   }
   const dropZone = useFileDrop(dropped, setError);
+  function move(entry: FileEntry, destination: string) {
+    setAction({ kind: 'move', entry, destination });
+  }
+  const drag = useFileMove(busy || action !== null || inspected !== null, move);
   useFileList(directory, revision, refresh, setEntries, setLoading, setError);
   const filtered = useMemo(
     () => visibleEntries(entries, query, category, sort),
@@ -109,10 +116,22 @@ export function FileBrowser({
       </p>
     );
   let dialog = null;
-  if (action !== null)
-    dialog = (
-      <FileDialog action={action} directory={directory} onClose={closeAction} onDone={changed} />
-    );
+  if (action !== null) {
+    if (action.kind === 'move' || action.kind === 'copy')
+      dialog = (
+        <TransferDialog
+          entry={action.entry}
+          operation={action.kind}
+          directory={action.destination ?? parentPath(action.entry.path)}
+          onClose={closeAction}
+          onDone={changed}
+        />
+      );
+    else if (action.kind === 'folder' || action.kind === 'rename')
+      dialog = (
+        <FileDialog action={action} directory={directory} onClose={closeAction} onDone={changed} />
+      );
+  }
   let preview = null;
   if (inspected !== null)
     preview = (
@@ -178,6 +197,7 @@ export function FileBrowser({
         onSort={setSort}
         onView={setView}
         onRefresh={reload}
+        drag={drag}
       />
       {errorContent}
       <FileListing
@@ -192,10 +212,11 @@ export function FileBrowser({
         onAction={setAction}
         onRemove={removeEntry}
         busy={busy}
+        drag={drag}
       />
       <p className="folder-hint">
         <Icon name="upload" />
-        Vous pouvez aussi glisser vos fichiers directement ici.
+        Glissez depuis votre ordinateur pour ajouter, ou sur un dossier pour déplacer.
       </p>
       {dragOverlay}
       {dialog}

@@ -1,3 +1,11 @@
+litecloud (0.2.0-1) unstable; urgency=medium
+
+  * Add drag-and-drop moves and a lazy folder picker for moves and copies.
+  * Replace native sorting options with a themed keyboard-accessible select.
+  * Give file breadcrumbs more horizontal padding.
+
+ -- LiteCloud local packaging <root@localhost>  Fri, 06 Nov 2026 22:00:00 +0000
+
 litecloud (0.1.0-2) unstable; urgency=medium
 
   * Add journaled file moves and a controlled return to Nextcloud.

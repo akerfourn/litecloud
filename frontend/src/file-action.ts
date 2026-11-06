@@ -1,6 +1,14 @@
 import type { FileEntry } from './api';
 
-export interface FileAction {
-  kind: 'folder' | 'rename' | 'move' | 'copy';
+export interface FileNameAction {
+  kind: 'folder' | 'rename';
   entry: FileEntry | null;
 }
+
+export interface FileTransferAction {
+  kind: 'move' | 'copy';
+  entry: FileEntry;
+  destination?: string;
+}
+
+export type FileAction = FileNameAction | FileTransferAction;

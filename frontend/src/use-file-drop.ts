@@ -7,20 +7,24 @@ export function useFileDrop(
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   function dragOver(event: DragEvent) {
+    if (event.dataTransfer?.types.includes('Files') !== true) return;
     event.preventDefault();
+    if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'copy';
   }
   function dragEnter(event: DragEvent) {
-    event.preventDefault();
     if (event.dataTransfer?.types.includes('Files') !== true) return;
+    event.preventDefault();
     depth.current += 1;
     setDragging(true);
   }
   function dragLeave(event: DragEvent) {
+    if (event.dataTransfer?.types.includes('Files') !== true) return;
     event.preventDefault();
     depth.current = Math.max(0, depth.current - 1);
     if (depth.current === 0) setDragging(false);
   }
   function drop(event: DragEvent) {
+    if (event.dataTransfer?.types.includes('Files') !== true) return;
     event.preventDefault();
     depth.current = 0;
     setDragging(false);
@@ -31,7 +35,7 @@ export function useFileDrop(
         return;
       }
     }
-    onFiles(event.dataTransfer.files);
+    if (event.dataTransfer.files.length > 0) onFiles(event.dataTransfer.files);
   }
   return { dragging, dragOver, dragEnter, dragLeave, drop };
 }

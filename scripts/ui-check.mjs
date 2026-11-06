@@ -54,6 +54,38 @@ const entries = [
   modified,
   etag: `fixture-${index}`,
 }));
+entries.push(
+  {
+    id: 20,
+    name: 'Archives',
+    path: 'Documents/Archives',
+    is_directory: true,
+    size: 0,
+    modified,
+    etag: 'fixture-archives',
+  },
+  {
+    id: 21,
+    name: 'Été',
+    path: 'Photos de famille/Été',
+    is_directory: true,
+    size: 0,
+    modified,
+    etag: 'fixture-summer',
+  },
+  {
+    id: 22,
+    name: 'Notes du jour.txt',
+    path: 'Photos de famille/Notes du jour.txt',
+    is_directory: false,
+    size: 3,
+    modified,
+    etag: 'fixture-conflict',
+  },
+);
+const folderRequests = [];
+const transfers = [];
+const uploads = [];
 let loggedIn = true;
 const csp =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
@@ -75,7 +107,45 @@ const server = createServer(async (request, response) => {
   }
   if (url.pathname === '/api/v1/files') {
     const parent = url.searchParams.get('path') ?? '';
+    folderRequests.push(parent);
     json(entries.filter((entry) => entry.path.split('/').slice(0, -1).join('/') === parent));
+    return;
+  }
+  if (
+    (url.pathname === '/api/v1/move' || url.pathname === '/api/v1/copy') &&
+    request.method === 'POST'
+  ) {
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const body = JSON.parse(raw);
+    transfers.push({ endpoint: url.pathname, body, etag: request.headers['if-match'] });
+    const source = entries.find((entry) => entry.path === body.from);
+    if (
+      source === undefined ||
+      request.headers['if-match'] !== `"${source.etag}"` ||
+      body.overwrite !== false
+    ) {
+      json({ error: 'Le fichier a changé.' }, 412);
+      return;
+    }
+    if (entries.some((entry) => entry.path === body.to)) {
+      json({ error: 'Un élément porte déjà ce nom dans le dossier de destination.' }, 409);
+      return;
+    }
+    const changed = entries.filter(
+      (entry) => entry.path === body.from || entry.path.startsWith(`${body.from}/`),
+    );
+    for (const entry of changed) {
+      const path = body.to + entry.path.slice(body.from.length);
+      if (url.pathname === '/api/v1/copy')
+        entries.push({ ...entry, path, name: path.split('/').at(-1), id: entries.length + 1000 });
+      else {
+        entry.path = path;
+        entry.name = path.split('/').at(-1);
+      }
+    }
+    response.writeHead(204);
+    response.end();
     return;
   }
   if (url.pathname === '/api/v1/trash' || url.pathname === '/api/v1/auth/tokens') {
@@ -100,6 +170,24 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === '/api/v1/content') {
+    if (request.method === 'PUT') {
+      const path = url.searchParams.get('path');
+      let size = 0;
+      for await (const chunk of request) size += chunk.length;
+      uploads.push({ path, size, condition: request.headers['if-none-match'] });
+      entries.push({
+        id: 2000,
+        name: path.split('/').at(-1),
+        path,
+        size,
+        is_directory: false,
+        modified,
+        etag: 'uploaded-fixture',
+      });
+      response.writeHead(201);
+      response.end();
+      return;
+    }
     response.writeHead(200, { 'Content-Type': 'application/octet-stream', etag: '"fixture-3"' });
     response.end(text);
     return;
@@ -203,6 +291,37 @@ async function screenshot(name) {
   });
   writeFileSync(join(output, name), Buffer.from(data, 'base64'));
 }
+async function fileAction(name, action) {
+  await evaluate(`(() => {
+    const card = Array.from(document.querySelectorAll('.file-card-open'))
+      .find(button => button.title === ${JSON.stringify(name)}).closest('.file-card');
+    card.querySelector('summary').click();
+    Array.from(card.querySelectorAll('.action-menu button'))
+      .find(button => button.textContent.trim() === ${JSON.stringify(action)}).click();
+  })()`);
+  await ready("document.querySelector('.transfer-dialog[open]') !== null");
+}
+async function beginDrag(name, target) {
+  await evaluate(`(() => {
+    const source = Array.from(document.querySelectorAll('.file-card-open, .file-label'))
+      .find(button => button.title === ${JSON.stringify(name)});
+    window.fixtureDrag = new DataTransfer();
+    source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true,
+      dataTransfer: window.fixtureDrag }));
+    const target = ${target};
+    target.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true,
+      dataTransfer: window.fixtureDrag }));
+    target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true,
+      dataTransfer: window.fixtureDrag }));
+  })()`);
+  await ready("document.querySelector('[data-drop-target=true]') !== null");
+}
+async function finishDrag(target) {
+  await evaluate(`(${target}).dispatchEvent(new DragEvent('drop', {
+    bubbles: true, cancelable: true, dataTransfer: window.fixtureDrag
+  }))`);
+  await ready("document.querySelector('.transfer-dialog[open]') !== null");
+}
 try {
   const endpoint = await until(
     () => stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/)?.[1],
@@ -246,6 +365,29 @@ try {
   await ready("document.querySelectorAll('tbody tr').length === 7");
   await ready("document.querySelector('.storage-meter progress') !== null");
   await screenshot('files-list.png');
+  await evaluate("document.querySelector('[role=combobox]').click()");
+  await ready("document.querySelectorAll('[role=option]').length === 3");
+  await screenshot('sort-menu.png');
+  await evaluate(`(() => {
+    const select = document.querySelector('[role=combobox]');
+    select.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  })()`);
+  await ready(
+    "document.querySelector('[role=option][data-active=true]').textContent.includes('Plus récents')",
+  );
+  await evaluate(
+    "document.querySelector('[role=combobox]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))",
+  );
+  await ready(
+    "document.querySelector('[role=listbox]') === null && document.querySelector('[role=combobox]').textContent.includes('Plus récents')",
+  );
+  assert.equal(await evaluate("document.activeElement.getAttribute('role')"), 'combobox');
+  await evaluate("document.querySelector('[role=combobox]').click()");
+  await ready("document.querySelector('[role=listbox]') !== null");
+  await evaluate(
+    "document.querySelector('[role=combobox]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+  );
+  await ready("document.querySelector('[role=listbox]') === null");
   await evaluate("document.querySelector('.breadcrumbs button').click()");
   assert.equal(
     await evaluate("document.querySelectorAll('tbody tr').length"),
@@ -285,9 +427,152 @@ try {
   await ready(
     "document.querySelector('dialog[open]') === null && document.querySelectorAll('.file-card').length === 8",
   );
+  const photoTarget = `Array.from(document.querySelectorAll('.file-card-open'))
+    .find(button => button.title === 'Photos de famille').closest('.file-card')`;
+  // A foreign drag payload cannot designate an account's source file.
+  await evaluate(`(() => {
+    const transfer = new DataTransfer();
+    transfer.setData('application/x-litecloud-file', 'move');
+    (${photoTarget}).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true,
+      dataTransfer: transfer }));
+  })()`);
+  assert.equal(await evaluate("document.querySelector('.transfer-dialog') === null"), true);
+  assert.equal(transfers.length, 0);
+  await beginDrag('Notes du jour.txt', photoTarget);
+  assert.equal(
+    await evaluate("document.querySelector('.drop-overlay') === null"),
+    true,
+    'An internal move must not display the upload overlay',
+  );
+  await screenshot('file-drop-target.png');
+  await finishDrag(photoTarget);
+  await ready(
+    "document.querySelector('.folder-tree-choice[aria-pressed=true]').title === 'Photos de famille'",
+  );
+  await evaluate(
+    "Array.from(document.querySelectorAll('.transfer-dialog button')).find(button => button.textContent.trim() === 'Annuler').click()",
+  );
+  await ready("document.querySelector('.transfer-dialog') === null");
+  assert.equal(transfers.length, 0, 'Dropping and cancelling must not move any data');
+  await beginDrag('Notes du jour.txt', photoTarget);
+  await finishDrag(photoTarget);
+  await evaluate("document.querySelector('.transfer-dialog form').requestSubmit()");
+  await ready(
+    "document.querySelector('.transfer-dialog [role=alert]')?.textContent.includes('déjà ce nom')",
+  );
+  assert.equal(
+    entries.some((entry) => entry.path === 'Notes du jour.txt'),
+    true,
+    'A destination conflict must leave the source intact',
+  );
+  assert.deepEqual(transfers.at(-1), {
+    endpoint: '/api/v1/move',
+    body: {
+      from: 'Notes du jour.txt',
+      to: 'Photos de famille/Notes du jour.txt',
+      overwrite: false,
+    },
+    etag: '"fixture-3"',
+  });
+  await evaluate(`(() => {
+    const input = document.querySelector('.transfer-dialog input');
+    input.value = 'Notes déplacées.txt';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await ready("document.querySelector('.transfer-dialog input').value === 'Notes déplacées.txt'");
+  await screenshot('move-dialog.png');
+  await evaluate("document.querySelector('.transfer-dialog form').requestSubmit()");
+  await ready(
+    "document.querySelector('.transfer-dialog') === null && document.querySelectorAll('.file-card').length === 7",
+  );
+  await evaluate(`(${photoTarget}).querySelector('.file-card-open').click()`);
+  await ready("document.querySelectorAll('.file-card').length === 3");
+  await beginDrag('Notes déplacées.txt', "document.querySelector('.breadcrumbs button')");
+  await finishDrag("document.querySelector('.breadcrumbs button')");
+  await ready(
+    "document.querySelector('.folder-tree-choice[aria-pressed=true]').title === 'Mes fichiers'",
+  );
+  await evaluate("document.querySelector('.transfer-dialog form').requestSubmit()");
+  await ready(
+    "document.querySelector('.transfer-dialog') === null && document.querySelectorAll('.file-card').length === 2",
+  );
+  await evaluate("document.querySelector('.breadcrumbs button').click()");
+  await ready("document.querySelectorAll('.file-card').length === 8");
+  const beforePicker = folderRequests.length;
+  await fileAction('Documents', 'Copier');
+  await ready("document.querySelectorAll('.folder-tree-choice').length === 5");
+  assert.equal(
+    await evaluate("document.querySelector('.folder-tree-choice[title=Documents]').disabled"),
+    true,
+    'The source folder must not be a selectable destination',
+  );
+  assert.deepEqual(
+    folderRequests.slice(beforePicker),
+    [''],
+    'Opening the picker must only list the root, not recursively scan the server',
+  );
+  await evaluate(
+    'document.querySelector(\'.folder-tree-toggle[aria-label="Sous-dossiers de Photos de famille"]\').click()',
+  );
+  await ready(
+    'document.querySelector(\'.folder-tree-choice[title="Photos de famille/Été"]\') !== null',
+  );
+  assert.deepEqual(folderRequests.slice(beforePicker), ['', 'Photos de famille']);
+  await evaluate(
+    'document.querySelector(\'.folder-tree-toggle[aria-label="Sous-dossiers de Photos de famille"]\').click()',
+  );
+  await ready(
+    'document.querySelector(\'.folder-tree-choice[title="Photos de famille/Été"]\') === null',
+  );
+  await evaluate(
+    'document.querySelector(\'.folder-tree-toggle[aria-label="Sous-dossiers de Photos de famille"]\').click()',
+  );
+  await ready(
+    'document.querySelector(\'.folder-tree-choice[title="Photos de famille/Été"]\') !== null',
+  );
+  assert.deepEqual(
+    folderRequests.slice(beforePicker),
+    ['', 'Photos de famille'],
+    'Reopening a branch must reuse its local listing',
+  );
+  await evaluate(
+    'document.querySelector(\'.folder-tree-choice[title="Photos de famille/Été"]\').click()',
+  );
+  await screenshot('copy-folder-dialog.png');
+  await evaluate("document.querySelector('.transfer-dialog form').requestSubmit()");
+  await ready("document.querySelector('.transfer-dialog') === null");
+  assert.equal(
+    entries.some((entry) => entry.path === 'Photos de famille/Été/Documents/Archives'),
+    true,
+  );
+  assert.equal(
+    entries.some((entry) => entry.path === 'Documents/Archives'),
+    true,
+    'Copying a folder must preserve its source',
+  );
+  await evaluate('document.querySelector(\'[aria-label="Vue liste"]\').click()');
+  await ready("document.querySelectorAll('tbody tr').length === 8");
+  const rowTarget = `Array.from(document.querySelectorAll('.file-label'))
+    .find(button => button.title === 'Photos de famille').closest('tr')`;
+  await beginDrag('Notes déplacées.txt', rowTarget);
+  await finishDrag(rowTarget);
+  await ready(
+    "document.querySelector('.folder-tree-choice[aria-pressed=true]').title === 'Photos de famille'",
+  );
+  await evaluate(
+    "Array.from(document.querySelectorAll('.transfer-dialog button')).find(button => button.textContent.trim() === 'Annuler').click()",
+  );
+  await ready("document.querySelector('.transfer-dialog') === null");
+  await evaluate('document.querySelector(\'[aria-label="Vue grille"]\').click()');
+  await ready("document.querySelectorAll('.file-card').length === 8");
   await evaluate('document.querySelector(\'[aria-label="Passer en mode sombre"]\').click()');
   await ready("document.documentElement.dataset.theme === 'dark'");
   await screenshot('files-dark.png');
+  await evaluate("document.querySelector('[role=combobox]').click()");
+  await ready("document.querySelector('[role=listbox]') !== null");
+  await screenshot('sort-menu-dark.png');
+  await evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
+  await ready("document.querySelector('[role=listbox]') === null");
   await evaluate(
     "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Sécurité')).click()",
   );
@@ -319,6 +604,27 @@ try {
   );
   await evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
   await screenshot('files-mobile.png');
+  await evaluate("document.querySelector('[role=combobox]').click()");
+  await ready("document.querySelector('[role=listbox]') !== null");
+  assert.equal(
+    await evaluate(`(() => {
+    const menu = document.querySelector('[role=listbox]').getBoundingClientRect();
+    return menu.left >= 0 && menu.right <= innerWidth;
+  })()`),
+    true,
+    'The styled select must fit on mobile',
+  );
+  await screenshot('sort-menu-mobile.png');
+  await evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
+  await ready("document.querySelector('[role=listbox]') === null");
+  await fileAction('Documents', 'Déplacer');
+  await ready("document.querySelectorAll('.folder-tree-choice').length === 5");
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  await screenshot('move-dialog-mobile.png');
+  await evaluate(
+    "document.querySelector('.transfer-dialog').dispatchEvent(new Event('cancel', { cancelable: true }))",
+  );
+  await ready("document.querySelector('.transfer-dialog') === null");
   assert.equal(
     await evaluate('document.documentElement.scrollWidth <= innerWidth'),
     true,
@@ -334,6 +640,29 @@ try {
     'Mobile settings must not overflow horizontally',
   );
   await screenshot('security-mobile.png');
+  await evaluate(
+    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mes fichiers')).click()",
+  );
+  await ready("document.querySelectorAll('.file-card').length === 8");
+  await evaluate(`(() => {
+    window.fixtureUpload = new DataTransfer();
+    window.fixtureUpload.items.add(new File(['fixture upload'], 'Depuis mon PC.txt', { type: 'text/plain' }));
+    document.querySelector('.files-panel').dispatchEvent(new DragEvent('dragenter', {
+      bubbles: true, cancelable: true, dataTransfer: window.fixtureUpload
+    }));
+  })()`);
+  await ready("document.querySelector('.drop-overlay') !== null");
+  await evaluate(
+    "document.querySelector('.files-panel').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: window.fixtureUpload }))",
+  );
+  await ready(
+    "document.querySelectorAll('.file-card').length === 9 && document.querySelector('.drop-overlay') === null",
+  );
+  assert.deepEqual(
+    uploads,
+    [{ path: 'Depuis mon PC.txt', size: 14, condition: '*' }],
+    'Dropping an external file must still upload it without overwriting an existing file',
+  );
   loggedIn = false;
   await command('Emulation.setDeviceMetricsOverride', {
     width: 1440,

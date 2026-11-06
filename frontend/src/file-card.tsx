@@ -1,25 +1,52 @@
 import { formatSize } from './api';
 import { FileActions, type FileActionsProps } from './file-actions';
 import { FileSymbol } from './file-symbol';
+import { useFolderDrop, type FileDrag } from './use-file-move';
 
 export interface FileItemProps extends FileActionsProps {
   onOpen: (path: string) => void;
   onInspect: (entry: FileActionsProps['entry']) => void;
+  drag: FileDrag;
 }
 
-export function FileCard({ entry, busy, onAction, onRemove, onOpen, onInspect }: FileItemProps) {
+export function FileCard({
+  entry,
+  busy,
+  onAction,
+  onRemove,
+  onOpen,
+  onInspect,
+  drag,
+}: FileItemProps) {
+  const target = useFolderDrop(entry.path, drag);
+  function start(event: DragEvent) {
+    drag.start(event, entry);
+  }
   function open() {
     if (entry.is_directory) onOpen(entry.path);
     else onInspect(entry);
   }
   let detail = formatSize(entry.size);
   if (entry.is_directory) detail = 'Dossier';
+  let dropEvents = {};
+  if (entry.is_directory) dropEvents = target.events;
   return (
-    <article className="file-card">
+    <article
+      className="file-card"
+      data-drop-target={entry.is_directory && target.highlighted}
+      {...dropEvents}
+    >
       <div className="file-card-actions">
         <FileActions entry={entry} busy={busy} onAction={onAction} onRemove={onRemove} />
       </div>
-      <button className="file-card-open" onClick={open} title={entry.name}>
+      <button
+        className="file-card-open"
+        onClick={open}
+        title={entry.name}
+        draggable={!busy}
+        onDragStart={start}
+        onDragEnd={drag.end}
+      >
         <div className="file-card-art">
           <FileSymbol entry={entry} large />
         </div>

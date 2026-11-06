@@ -11,6 +11,8 @@ package=$1
 test -f "$package"
 apt-get update -qq
 apt-get install -y --no-install-recommends "$package"
+version=$(dpkg-deb --field "$package" Version)
+test "$(litecloud-server --version)" = "litecloud-server ${version%-*}"
 test "$(stat -c '%U:%G:%a' /etc/litecloud/litecloud.env)" = root:root:600
 test "$(stat -c '%U:%G:%a' /var/lib/litecloud)" = litecloud:litecloud:700
 test "$(stat -c '%U:%G:%a' /var/lib/litecloud-migrations)" = root:root:700
@@ -100,7 +102,6 @@ test "$(systemctl is-enabled litecloud)" = enabled
 upgrade_directory=/tmp/litecloud-check-upgrade
 upgrade_package=/tmp/litecloud-check-upgrade.deb
 dpkg-deb --raw-extract "$package" "$upgrade_directory"
-version=$(dpkg-deb --field "$package" Version)
 sed -i "s/^Version:.*/Version: $version+check1/" "$upgrade_directory/DEBIAN/control"
 printf '\n# synthetic upstream default\n' >>"$upgrade_directory/etc/litecloud/litecloud.env"
 dpkg-deb --build --root-owner-group "$upgrade_directory" "$upgrade_package"

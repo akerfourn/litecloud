@@ -1,35 +1,48 @@
 import { Icon } from './icons';
+import { useFolderDrop, type FileDrag } from './use-file-move';
 
 function Crumb({
   label,
   path,
   onOpen,
+  drag,
 }: {
   label: string;
   path: string;
   onOpen: (path: string) => void;
+  drag: FileDrag;
 }) {
+  const target = useFolderDrop(path, drag);
   function open() {
     onOpen(path);
   }
   return (
     <>
       <Icon name="chevron" />
-      <button onClick={open} title={label}>
+      <button onClick={open} title={label} data-drop-target={target.highlighted} {...target.events}>
         {label}
       </button>
     </>
   );
 }
 
-export function Breadcrumbs({ path, onOpen }: { path: string; onOpen: (path: string) => void }) {
+export function Breadcrumbs({
+  path,
+  onOpen,
+  drag,
+}: {
+  path: string;
+  onOpen: (path: string) => void;
+  drag: FileDrag;
+}) {
+  const target = useFolderDrop('', drag);
   function root() {
     onOpen('');
   }
   const segments = path.split('/').filter((part) => part !== '');
   return (
     <nav className="breadcrumbs" aria-label="Emplacement actuel">
-      <button onClick={root}>
+      <button onClick={root} data-drop-target={target.highlighted} {...target.events}>
         <Icon name="files" />
         Mes fichiers
       </button>
@@ -39,6 +52,7 @@ export function Breadcrumbs({ path, onOpen }: { path: string; onOpen: (path: str
           label={part}
           path={segments.slice(0, index + 1).join('/')}
           onOpen={onOpen}
+          drag={drag}
         />
       ))}
     </nav>

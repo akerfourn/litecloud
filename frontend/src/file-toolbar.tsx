@@ -2,6 +2,14 @@ import type { FileEntry } from './api';
 import { Breadcrumbs } from './breadcrumbs';
 import { fileKind, type FileCategory, type FileSort, type FileView } from './file-types';
 import { Icon, type IconName } from './icons';
+import { Select, type SelectOption } from './select';
+import type { FileDrag } from './use-file-move';
+
+const sortOptions: readonly SelectOption<FileSort>[] = [
+  { value: 'name', label: 'Nom A → Z' },
+  { value: 'modified', label: 'Plus récents' },
+  { value: 'size', label: 'Plus volumineux' },
+];
 
 interface ToolbarProps {
   directory: string;
@@ -14,6 +22,7 @@ interface ToolbarProps {
   onSort: (sort: FileSort) => void;
   onView: (view: FileView) => void;
   onRefresh: () => void;
+  drag: FileDrag;
 }
 
 export function FileToolbar({
@@ -27,14 +36,10 @@ export function FileToolbar({
   onSort,
   onView,
   onRefresh,
+  drag,
 }: ToolbarProps) {
   function filter(event: Event) {
     if (event.currentTarget instanceof HTMLInputElement) onQuery(event.currentTarget.value);
-  }
-  function order(event: Event) {
-    if (!(event.currentTarget instanceof HTMLSelectElement)) return;
-    const value = event.currentTarget.value;
-    if (value === 'name' || value === 'size' || value === 'modified') onSort(value);
   }
   function list() {
     onView('list');
@@ -45,7 +50,7 @@ export function FileToolbar({
   return (
     <>
       <div className="folder-location">
-        <Breadcrumbs path={directory} onOpen={onOpen} />
+        <Breadcrumbs path={directory} onOpen={onOpen} drag={drag} />
         <button
           className="icon-button"
           onClick={onRefresh}
@@ -68,11 +73,7 @@ export function FileToolbar({
           />
         </label>
         <div className="view-controls">
-          <select aria-label="Trier les fichiers" value={sort} onChange={order}>
-            <option value="name">Nom A → Z</option>
-            <option value="modified">Plus récents</option>
-            <option value="size">Plus volumineux</option>
-          </select>
+          <Select label="Trier les fichiers" value={sort} onChange={onSort} options={sortOptions} />
           <div className="view-switch" aria-label="Affichage">
             <button
               onClick={list}
