@@ -429,3 +429,47 @@ fn test_move_should_recover_when_interrupted_before_publishing_its_source_marker
     assert!(!temporary.exists());
     assert!(fixture.source.join(super::SOURCE_GUARD).is_file());
 }
+
+#[test]
+fn test_move_should_keep_unix_filenames_literal_through_move_and_return() {
+    let fixture = Fixture::new();
+    let root = fixture.source.join("old-alice/files");
+    let names = [
+        "key_*.png",
+        "12:30.jpg",
+        "a?b|c<d>\".txt",
+        "a\\b",
+        "CON",
+        "name.",
+        "name ",
+    ];
+    let mut originals = Vec::new();
+    for name in names {
+        let path = root.join(name);
+        fs::write(&path, name.as_bytes()).expect("literal source file");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640))
+            .expect("original permissions");
+        let metadata = fs::metadata(path).expect("original inode");
+        originals.push((metadata.dev(), metadata.ino()));
+    }
+    transfer::start(fixture.request(false), &fixture.secrets).expect("journaled move");
+    let moved = fixture.target_files("old-alice");
+    for (index, name) in names.iter().enumerate() {
+        assert_eq!(
+            fs::read(moved.join(name)).expect("literal destination name"),
+            name.as_bytes()
+        );
+        let metadata = fs::metadata(moved.join(name)).expect("moved inode");
+        assert_eq!((metadata.dev(), metadata.ino()), originals[index]);
+    }
+    transfer::recover(&fixture.journal, true).expect("controlled return");
+    for (index, name) in names.iter().enumerate() {
+        assert_eq!(
+            fs::read(root.join(name)).expect("literal returned name"),
+            name.as_bytes()
+        );
+        let metadata = fs::metadata(root.join(name)).expect("restored inode");
+        assert_eq!((metadata.dev(), metadata.ino()), originals[index]);
+        assert_eq!(metadata.mode() & 0o777, 0o640);
+    }
+}

@@ -38,7 +38,7 @@ export function FileDialog({
     event.preventDefault();
     if (!(event.currentTarget instanceof HTMLFormElement)) return;
     const value = formString(new FormData(event.currentTarget), 'name');
-    if (value.includes('/') || value.includes('\\')) {
+    if (value.includes('/')) {
       setError('Saisissez un nom sans séparateur de dossier.');
       return;
     }

@@ -7,6 +7,7 @@ import json
 import ssl
 import time
 import urllib.error
+from urllib.parse import quote
 import urllib.request
 from pathlib import Path
 
@@ -96,6 +97,17 @@ with request(path, headers={'Authorization': authorization, 'Range': 'bytes=123-
 with request(path, headers={'Authorization': authorization}) as response:
     assert response.read() == b'X' * size
 
+for name in ['key_*.png', '12:30?.txt', 'quote"<>&|.txt', 'slash\\literal.txt', 'name. ', 'CON']:
+    encoded = quote(name, safe='')
+    with request('/remote.php/dav/files/fixture/' + encoded, 'PUT', name.encode(), {
+        'Authorization': authorization, 'If-None-Match': '*',
+    }) as response:
+        assert response.status == 201
+    with request('/api/v1/content?path=' + encoded, headers=browser_headers) as response:
+        assert response.read() == name.encode(), 'Unix filenames must remain literal through nginx'
+    with request('/remote.php/dav/files/fixture/' + encoded, headers={'Authorization': authorization}) as response:
+        assert response.read() == name.encode()
+
 headers = dict(browser_headers)
 headers['Origin'] = 'https://untrusted.example.com'
 try:
@@ -109,4 +121,5 @@ access_log = Path('/var/log/nginx/litecloud-access.log').read_text(encoding='utf
 assert 'proxy-check' not in access_log and token not in access_log
 assert 'fixture' not in access_log
 assert observed_streaming
+print('nginx Unix filename round-trip checks passed.')
 print('nginx TLS, login, streaming chunked upload, range download and CSRF checks passed.')

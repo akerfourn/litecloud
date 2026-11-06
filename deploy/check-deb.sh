@@ -20,6 +20,8 @@ test "$(id -u litecloud)" != 0
 test ! -e /var/lib/litecloud/data
 test "$(systemctl is-enabled litecloud || true)" = disabled
 systemd-analyze verify /lib/systemd/system/litecloud.service
+bash /check-service-lifecycle.sh "$package"
+bash /check-nextcloud-prepare.sh
 
 printf '%s\n' 'synthetic-package-password' | litecloud-admin users add fixture --password-stdin
 litecloud-admin users list | grep -q fixture

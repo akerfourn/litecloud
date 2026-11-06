@@ -19,7 +19,7 @@ défaut sous Windows. Il télécharge les images officielles Node/Rust et les
 dépendances verrouillées, compile le web, exécute les tests Rust sous Linux et
 vérifie l'installation, la connexion HTTP et la conservation des données lors
 d'une réinstallation, mise à jour et désinstallation avant d'exporter
-`target/packages/litecloud_0.2.0-1_amd64.deb`. Le contexte Docker contient une
+`target/packages/litecloud_0.5.0-1_amd64.deb`. Le contexte Docker contient une
 liste explicite de sources ; ni `data/`, ni `.env`, ni `.git`, ni les exports
 personnels ne sont envoyés au constructeur.
 
@@ -40,25 +40,27 @@ manuelle `litecloud-linux.tar.gz`, distincte du `.deb`.
 Sur le serveur Debian/Ubuntu compatible, après transfert du paquet :
 
 ```sh
-sudo apt install ./litecloud_0.2.0-1_amd64.deb
+sudo apt install ./litecloud_0.5.0-1_amd64.deb
 sudoedit /etc/litecloud/litecloud.env
 ```
 
 L'installation crée le compte système `litecloud`, le dossier privé
 `/var/lib/litecloud` en mode 700 et les fichiers suivants :
 
-| Chemin                           | Usage                                           |
-| -------------------------------- | ----------------------------------------------- |
-| `/usr/bin/litecloud-server`      | Serveur et commandes hors ligne                 |
-| `/usr/sbin/litecloud-admin`      | Administration avec la configuration du service |
-| `/usr/share/litecloud/web/`      | Interface compilée, accessible en lecture seule |
-| `/etc/litecloud/litecloud.env`   | Configuration root en mode 600                  |
-| `/var/lib/litecloud/data/`       | Stockage natif créé à la première utilisation   |
-| `/var/lib/litecloud-migrations/` | Journaux de déplacement privés pour root        |
+| Chemin                                  | Usage                                           |
+| --------------------------------------- | ----------------------------------------------- |
+| `/usr/bin/litecloud-server`             | Serveur et commandes hors ligne                 |
+| `/usr/sbin/litecloud-admin`             | Administration avec la configuration du service |
+| `/usr/sbin/litecloud-nextcloud-prepare` | Préparation automatique depuis le snap          |
+| `/usr/share/litecloud/web/`             | Interface compilée, accessible en lecture seule |
+| `/etc/litecloud/litecloud.env`          | Configuration root en mode 600                  |
+| `/var/lib/litecloud/data/`              | Stockage natif créé à la première utilisation   |
+| `/var/lib/litecloud-migrations/`        | Journaux de déplacement privés pour root        |
 
-Le service n'est ni activé, ni démarré automatiquement. Aucun compte applicatif
-n'est créé. Le dossier `data/` n'est pas créé par l'installateur, ce qui permet
-un import vers cette destination encore inexistante.
+À la première installation, le service n'est ni activé, ni démarré
+automatiquement. Aucun compte applicatif n'est créé. Le dossier `data/` n'est
+pas créé par l'installateur, ce qui permet un import vers cette destination
+encore inexistante.
 
 Renseigner au minimum l'origine HTTPS exacte, sans chemin :
 
@@ -228,23 +230,47 @@ Les versions du paquet sont déclarées dans `debian/changelog` ; incrémenter l
 version avant de distribuer une nouvelle construction. Même nom/version ne
 constituent pas une politique de mise à jour.
 
-La version `0.2.0-1` correspond à LiteCloud `0.2.0`, première révision Debian.
+La version `0.5.0-1` correspond à LiteCloud `0.5.0`, première révision Debian.
 La version applicative est alignée dans les manifestes Cargo et npm et leurs
 fichiers de verrouillage. Les révisions `-2`, `-3`, etc. servent aux corrections
 du paquet sans nouvelle version applicative. La construction vérifie que le
 binaire annonce la même version applicative que le paquet.
 
-1. Arrêter LiteCloud et créer/vérifier une sauvegarde complète.
+1. Préparer une sauvegarde vérifiée. Si elle exige un arrêt, remettre ensuite le
+   service dans l'état souhaité avant l'installation du paquet.
 2. Installer le nouveau `.deb` avec `apt install ./nouveau-paquet.deb`.
 3. Vérifier les éventuelles différences de configuration proposées par dpkg.
-4. Démarrer LiteCloud, puis contrôler les journaux et les opérations courantes.
+4. Contrôler l'état du service, les journaux et les opérations courantes.
 
-Les scripts du paquet arrêtent le service lors d'une mise à jour et ne le
-redémarrent pas ; l'activation au démarrage déjà choisie est conservée. Ces
-options s'appuient sur
-[dh_installsystemd](https://manpages.debian.org/bookworm/debhelper/dh_installsystemd.1.en.html).
-Les migrations SQLite s'appliquent à l'ouverture. Un retour à un ancien binaire
-après migration demande la sauvegarde de base correspondante.
+À partir de 0.4.0, le service reste actif pendant le remplacement du paquet,
+puis `deb-systemd-invoke try-restart` effectue son arrêt propre et son
+redémarrage après configuration. Un service volontairement arrêté reste arrêté,
+même s'il est activé au démarrage. Un service actif mais désactivé au démarrage
+est redémarré ; son activation ne change pas. Une première installation reste
+sans démarrage automatique.
+
+Les politiques locales `policy-rc.d` sont respectées. Sans gestionnaire systemd
+actif, aucun démarrage n'est tenté. Un échec du script de configuration empêche
+d'atteindre le redémarrage ; une erreur renvoyée par systemd fait échouer la
+configuration du paquet avec un message explicite. Contrôler ensuite le statut
+et les journaux pour vérifier le bon démarrage de l'application.
+
+La mise à jour, y compris depuis les anciens paquets, demande seulement :
+
+```sh
+sudo apt install ./litecloud_0.5.0-1_amd64.deb
+```
+
+Ne pas arrêter manuellement un service que l'on souhaite retrouver actif après
+la mise à jour. Ce comportement s'appuie sur
+[dh_installsystemd](https://manpages.ubuntu.com/manpages/jammy/man1/dh_installsystemd.1.html)
+avec `--no-start --no-stop-on-upgrade`, un redémarrage conditionnel explicite
+dans `postinst` et un arrêt à la désinstallation dans `prerm`. Les contrôles du
+paquet simulent les échanges avec systemd dans le conteneur Ubuntu ; ils
+exécutent les vrais scripts dpkg et `deb-systemd-invoke`, y compris une
+transition depuis une ancienne politique d'arrêt dans `preinst`. Les migrations
+SQLite s'appliquent à l'ouverture. Un retour à un ancien binaire après migration
+demande la sauvegarde de base correspondante.
 
 `apt remove litecloud` conserve la configuration ; `apt purge litecloud` retire
 les conffiles. Aucun script ne supprime le stockage ou le compte système, ni ne

@@ -29,7 +29,7 @@ COPY deploy ./deploy
 COPY docs ./docs
 COPY package-lock.json ./
 RUN find debian -type f -exec chmod 644 {} + \
-    && chmod 755 debian/rules debian/litecloud.postinst deploy/litecloud-admin \
+    && chmod 755 debian/rules debian/litecloud.postinst debian/litecloud.prerm deploy/litecloud-admin deploy/litecloud-nextcloud-prepare \
     && chmod 600 deploy/litecloud.env \
     && dpkg-buildpackage -b -us -uc \
     && mkdir /out \
@@ -44,6 +44,8 @@ RUN printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d \
 COPY --from=package /out/ /packages/
 COPY deploy/check-deb.sh /check-deb.sh
 COPY deploy/check-proxy.py /check-proxy.py
+COPY deploy/check-nextcloud-prepare.sh /check-nextcloud-prepare.sh
+COPY deploy/check-service-lifecycle.sh /check-service-lifecycle.sh
 RUN touch /.litecloud-package-check \
     && LITECLOUD_PACKAGE_CHECK=isolated-container bash /check-deb.sh /packages/*.deb
 

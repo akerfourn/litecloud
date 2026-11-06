@@ -52,7 +52,85 @@ fichiers spéciaux, ainsi que toute destination incluse dans la source.
 place n'est pas disponible. La sauvegarde de sécurité reste indépendante du
 stockage de travail dans les deux cas.
 
-## Choisir les comptes et leurs quotas
+## Préparer automatiquement depuis le snap
+
+À partir de LiteCloud 0.3.0, le paquet fournit une commande de préparation :
+
+```sh
+sudo litecloud-nextcloud-prepare /root/litecloud-preparation \
+  --fallback-quota-gib 1024
+```
+
+Nextcloud doit encore fonctionner : le script lit son dossier de données, le nom
+de sa base et son préfixe via `occ`, puis ses comptes locaux et quotas via le
+client MySQL du snap. Aucune dépendance supplémentaire n'est installée. Le
+parcours des métadonnées s'effectue à priorité CPU/disque réduite. Aucun contenu
+de fichier n'est lu, déplacé ou copié ; aucun compte n'est activé.
+
+Le répertoire de sortie doit être neuf, extérieur aux données Nextcloud, et son
+parent doit exister. Il est créé en mode 700 avec trois fichiers en 600 :
+
+- `mapping.json` : même identifiant Nextcloud et LiteCloud, quotas en octets ;
+- `users.jsonl` : empreintes compatibles des seuls comptes sélectionnés ;
+- `report.json` : inventaire et écarts, sans empreintes ni noms de fichiers.
+
+Les comptes ayant un dossier `files` ordinaire sont sélectionnés, même s'il est
+vide. Les comptes sans ce dossier et les dossiers `files` sans compte exporté
+sont **signalés dans le rapport**. Les dossiers techniques `appdata_*` ne sont
+pas assimilés à des utilisateurs. Relire ces écarts avant de décider du
+périmètre réel de migration ; la préparation ne migre rien.
+
+Les quotas finis sont conservés, y compris le quota par défaut de l'application
+`files`. Le script lit les préférences standard en base, pas les événements de
+quotas surchargés par d'autres applications. Un quota fini insuffisant n'est pas
+augmenté : le rapport le signale et le déplacement le refusera.
+
+L'option `--fallback-quota-gib 1024` choisit explicitement un plafond de 1 Tio
+pour les comptes illimités ou sans quota. Elle ne réserve pas d'espace et ne
+remplace pas les quotas finis. Sans cette option, un quota illimité demande une
+décision explicite. Les identifiants incompatibles, empreintes invalides, liens,
+chiffrement détecté et inventaires hors limites arrêtent la préparation. Aucun
+nom n'est normalisé ou changé silencieusement.
+
+Un chemin refusé affiche sur la sortie d'erreur du CLI le compte, le chemin
+relatif au dossier `files` et la règle concernée. Les caractères de contrôle
+sont échappés pour protéger le terminal. Les réponses HTTP restent génériques et
+les empreintes ne sont jamais affichées.
+
+Depuis 0.5.0, les règles suivent le système du **serveur**. Sous Linux/Unix, les
+noms imprimables contenant `*`, `?`, `:`, `"`, `<`, `>`, `|` ou `\`, les noms
+comme `CON` et les points/espaces finaux sont conservés littéralement. Ils ne
+sont ni des jokers ni des commandes. Les restrictions de noms Windows ne
+s'appliquent que lorsque le serveur fonctionne sous Windows.
+
+Les chemins absolus, composants `.`/`..`, caractères de contrôle, liens et
+limites de ressources restent contrôlés. Les antislashs dans les URL WebDAV
+doivent être encodés en `%5C` ; les antislashs bruts sont refusés avant toute
+normalisation d'URL. Un client Windows peut refuser de synchroniser des noms que
+son propre système ne peut pas stocker. LiteCloud ne renomme aucun fichier sur
+le serveur ; le client peut appliquer ses propres règles à la copie locale.
+
+Le script affiche ensuite une commande `migration move --dry-run` avec les
+chemins détectés. Elle utilise directement le binaire avec root, car les exports
+sont privés et les fichiers appartiennent encore à Nextcloud. Ne pas utiliser
+`litecloud-admin` pour accéder à cette préparation privée de root. Ne jamais
+partager `users.jsonl` dans une conversation ou un journal.
+
+La source restant active, cet inventaire n'est pas un snapshot. Pour la bascule
+finale, refaire une préparation dans un **nouveau dossier**, après passage en
+maintenance et avant arrêt des services Nextcloud. Cela reprend les changements
+récents de comptes, quotas et mots de passe. Le déplacement fait ses propres
+contrôles définitifs avec les deux applications arrêtées.
+
+L'intégration du script est testée avec des commandes snap simulées dans le
+conteneur de validation ; elle reste à vérifier sur l'instance Nextcloud réelle.
+Le
+[client du snap](https://github.com/nextcloud-snap/nextcloud-snap/blob/master/src/mysql/bin/run-mysql)
+charge ses identifiants MySQL, sans mot de passe à saisir. La résolution du
+[quota utilisateur](https://github.com/nextcloud/server/blob/stable34/lib/private/User/User.php)
+suit les préférences `files/quota` et `files/default_quota`.
+
+## Choisir manuellement les comptes et leurs quotas
 
 Créer `mapping.json` en UTF-8 :
 

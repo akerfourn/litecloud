@@ -149,8 +149,9 @@ pub async fn run_backup(command: BackupCommand) -> Result<()> {
 pub async fn run_migration(command: MigrationCommand) -> Result<()> {
     let (report, json) =
         tokio::task::spawn_blocking(move || crate::migration::execute(command)).await??;
-    if json {
-        serde_json::to_writer(io::stdout().lock(), &report).map_err(|_| AppError::internal())?;
+    if json || report.operation == "prepare" {
+        serde_json::to_writer_pretty(io::stdout().lock(), &report)
+            .map_err(|_| AppError::internal())?;
         println!();
     } else if report.operation == "import" {
         println!(

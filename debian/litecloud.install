@@ -1,5 +1,6 @@
 target/release/litecloud-server usr/bin
 deploy/litecloud-admin usr/sbin
+deploy/litecloud-nextcloud-prepare usr/sbin
 deploy/litecloud.env etc/litecloud
 frontend/dist/* usr/share/litecloud/web
 deploy/Caddyfile usr/share/litecloud/examples

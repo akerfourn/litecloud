@@ -1,3 +1,35 @@
+litecloud (0.5.0-1) unstable; urgency=medium
+
+  * Preserve printable Unix filenames across migration, file APIs and backups.
+  * Apply Windows filename restrictions only on Windows hosts.
+  * Reject ambiguous raw backslashes in WebDAV URLs before URL normalization.
+
+ -- LiteCloud local packaging <root@localhost>  Sat, 07 Nov 2026 00:30:00 +0000
+
+litecloud (0.4.1-1) unstable; urgency=medium
+
+  * Identify the source account, relative path and rejected naming rule in CLI errors.
+  * Escape control characters and keep credential contents out of diagnostics.
+  * Preserve path validation rules and generic HTTP error responses.
+
+ -- LiteCloud local packaging <root@localhost>  Sat, 07 Nov 2026 00:00:00 +0000
+
+litecloud (0.4.0-1) unstable; urgency=medium
+
+  * Restart running services automatically after successful package upgrades.
+  * Keep stopped services stopped and leave initial startup opt-in.
+  * Respect service policy and surface restart errors during configuration.
+
+ -- LiteCloud local packaging <root@localhost>  Fri, 06 Nov 2026 23:30:00 +0000
+
+litecloud (0.3.0-1) unstable; urgency=medium
+
+  * Prepare Nextcloud mappings, credentials and inventories automatically.
+  * Preserve finite quotas and report missing accounts and unmatched data.
+  * Add an opt-in snap preparation helper without new runtime dependencies.
+
+ -- LiteCloud local packaging <root@localhost>  Fri, 06 Nov 2026 23:00:00 +0000
+
 litecloud (0.2.0-1) unstable; urgency=medium
 
   * Add drag-and-drop moves and a lazy folder picker for moves and copies.

@@ -118,10 +118,13 @@ expirées sont nettoyées lors de l'ouverture d'un nouvel envoi.
 - Changer un mot de passe révoque sessions et appareils. Les écritures de
   fichiers revérifient l'accès avant publication ; les téléchargements déjà
   ouverts ne peuvent pas être rappelés.
-- Chemins relatifs validés, noms réservés Windows et séparateurs ambigus
-  refusés. Liens symboliques et fichiers spéciaux refusés. Les capacités de
-  répertoire `cap-std` confinent les opérations au répertoire de l'utilisateur,
-  y compris pendant la résolution des chemins.
+- Chemins relatifs validés, composants `.`/`..` et caractères de contrôle
+  refusés. Les contraintes de noms Windows s'appliquent aux hôtes Windows ;
+  Linux conserve les caractères imprimables littéraux, dont `*`, `:` et `\`. Les
+  URL WebDAV encodent chaque composant et refusent les antislashs bruts avant
+  normalisation. Liens symboliques et fichiers spéciaux refusés. Les capacités
+  de répertoire `cap-std` confinent les opérations au répertoire de
+  l'utilisateur, y compris pendant la résolution des chemins.
 - Téléchargements en pièce jointe, type générique et `nosniff`. La page web
   utilise une CSP restrictive, une interdiction d'iframe et aucune ressource
   externe.

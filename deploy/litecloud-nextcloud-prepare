@@ -1,0 +1,72 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+usage() {
+    echo 'Usage: sudo litecloud-nextcloud-prepare OUTPUT [--fallback-quota-gib N]'
+    echo 'Prepare private mapping, credentials and inventory from the running Nextcloud snap.'
+    echo 'This command does not move files or change either application.'
+}
+
+if [[ $# == 0 || ${1:-} == --help || ${1:-} == -h ]]; then
+    usage
+    exit 0
+fi
+if [[ $EUID != 0 ]]; then
+    echo 'Run this command with sudo to read the Nextcloud snap data.' >&2
+    exit 1
+fi
+destination=$1
+shift
+if [[ $# != 0 && ( $# != 2 || $1 != --fallback-quota-gib ) ]]; then
+    usage >&2
+    exit 1
+fi
+for command in /snap/bin/nextcloud.occ /snap/bin/nextcloud.mysql-client /usr/bin/litecloud-server; do
+    if [[ ! -x $command ]]; then
+        echo 'This helper requires the installed LiteCloud package and a running Nextcloud snap.' >&2
+        exit 1
+    fi
+done
+if [[ -e $destination || -L $destination ]]; then
+    echo 'The output directory must not exist. Existing exports were left intact.' >&2
+    exit 1
+fi
+
+source=$(timeout 60 /snap/bin/nextcloud.occ config:system:get datadirectory)
+database=$(timeout 60 /snap/bin/nextcloud.occ config:system:get dbname)
+prefix=$(timeout 60 /snap/bin/nextcloud.occ config:system:get dbtableprefix)
+if [[ $source != /* || ! $database =~ ^[a-zA-Z0-9_]+$ || ! $prefix =~ ^[a-zA-Z0-9_]+$ ]]; then
+    echo 'Unexpected Nextcloud source, database name or table prefix; nothing was prepared.' >&2
+    exit 1
+fi
+
+temporary=$(mktemp -d /root/.litecloud-nextcloud-prepare.XXXXXXXX)
+trap 'rm -f -- "$temporary/accounts.jsonl"; rmdir -- "$temporary"' EXIT
+
+# Identifiers are whitelisted above; all other SQL values are fixed literals.
+sql="SELECT JSON_OBJECT(
+    'uid', u.uid,
+    'password_hash', u.password,
+    'quota', CASE
+        WHEN p.configvalue IS NULL OR p.configvalue = 'default'
+        THEN COALESCE((SELECT configvalue FROM ${prefix}appconfig
+            WHERE appid = 'files' AND configkey = 'default_quota'), 'none')
+        ELSE p.configvalue END)
+FROM ${prefix}users AS u
+LEFT JOIN ${prefix}preferences AS p
+    ON p.userid = u.uid AND p.appid = 'files' AND p.configkey = 'quota'
+ORDER BY u.uid LIMIT 1001;"
+
+timeout 60 /snap/bin/nextcloud.mysql-client \
+    --database="$database" --default-character-set=utf8mb4 \
+    --batch --raw --skip-column-names --execute="$sql" >"$temporary/accounts.jsonl"
+
+nice -n 10 ionice -c 2 -n 7 /usr/bin/litecloud-server migration prepare \
+    "$source" "$temporary/accounts.jsonl" "$destination" "$@"
+
+printf '\nPreparation only. Review report.json, including skipped and unmapped accounts.\n'
+printf 'Next: sudo /usr/bin/litecloud-server migration move %q %q %q %q %q --uid %q --gid %q --dry-run --json\n' \
+    "$source" "$destination/mapping.json" "$destination/users.jsonl" \
+    /var/lib/litecloud/data /var/lib/litecloud-migrations/transition-01 \
+    "$(id -u litecloud)" "$(id -g litecloud)"

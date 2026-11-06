@@ -27,11 +27,25 @@ Ne pas connecter les anciens dossiers de synchronisation à l'instance d'essai.
 
 ## Préparer les entrées
 
-Utiliser le même `mapping.json`, les mêmes quotas et l'export privé
-`users.jsonl` que pour l'[import classique](migration.md). Tous les comptes
-sélectionnés doivent être présents dans l'export et leurs empreintes prises en
-charge. Ils seront créés inactifs. Vérifier aussi les limites de fichiers, les
-cas de chiffrement et le MFA décrits dans ce guide.
+Avec le snap, générer le mapping, les empreintes et l'inventaire automatiquement
+sans déplacer les données :
+
+```sh
+sudo litecloud-nextcloud-prepare /root/litecloud-preparation \
+  --fallback-quota-gib 1024
+```
+
+Ce plafond de 1 Tio s'applique seulement aux comptes sans quota fini. Relire
+`report.json`, notamment les comptes sans dossier local et les données sans
+compte correspondant. La commande affiche ensuite la simulation à exécuter. Voir
+la
+[préparation automatique](migration.md#préparer-automatiquement-depuis-le-snap).
+
+Pour un autre parcours, utiliser le même `mapping.json`, les mêmes quotas et
+l'export privé `users.jsonl` que pour l'[import classique](migration.md). Tous
+les comptes sélectionnés doivent être présents dans l'export et leurs empreintes
+prises en charge. Ils seront créés inactifs. Vérifier aussi les limites de
+fichiers, les cas de chiffrement et le MFA décrits dans ce guide.
 
 Le paquet prépare deux parents distincts :
 

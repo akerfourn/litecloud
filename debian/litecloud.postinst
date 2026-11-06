@@ -50,3 +50,12 @@ if [ "$1" = configure ]; then
 fi
 
 #DEBHELPER#
+
+# Keep inactive services inactive, including instances disabled at boot.
+if [ "$1" = configure ] && [ -n "${2:-}" ] && [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload
+    if ! deb-systemd-invoke try-restart litecloud.service; then
+        echo 'LiteCloud could not restart. Check systemctl status litecloud and journalctl -u litecloud.' >&2
+        exit 1
+    fi
+fi

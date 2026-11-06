@@ -28,8 +28,12 @@ describe('file transfer destinations', () => {
     expect(parentPath('Photos')).toBe('');
   });
   it('rejects names that would change the chosen directory or contain control characters', () => {
-    for (const name of ['', '.', '..', '../Photos', 'été/photos', 'été\\photos', 'a\0b', 'a\nb'])
+    for (const name of ['', '.', '..', '../Photos', 'été/photos', 'a\0b', 'a\nb'])
       expect(transferError(folder, '', name)).toContain('nom sans séparateur');
     expect(transferError(folder, '', 'Été & souvenirs.jpg')).toBe('');
+  });
+  it('leaves platform-specific printable filename restrictions to the server', () => {
+    for (const name of ['key_*.png', '12:30.jpg', 'a?b|c<d>".txt', 'a\\b', 'CON', 'name.'])
+      expect(transferError(folder, '', name)).toBe('');
   });
 });

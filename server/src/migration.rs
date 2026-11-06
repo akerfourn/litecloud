@@ -14,21 +14,26 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::{AppError, Result},
-    paths::validate_path,
     security::validate_username,
     storage::{MAX_ENTRIES, MAX_OBJECTS, disk_path},
 };
 
 mod credentials;
+mod diagnostics;
 mod import;
 #[cfg(test)]
 mod import_tests;
 mod moving;
+mod prepare;
+#[cfg(test)]
+mod prepare_tests;
 #[cfg(test)]
 mod tests;
 
 #[derive(Subcommand)]
 pub enum MigrationCommand {
+    /// Générer un mapping privé depuis les comptes exportés et les dossiers locaux.
+    Prepare(prepare::PrepareRequest),
     /// Inventorier les fichiers locaux Nextcloud sans modifier les instances.
     Inspect {
         source: PathBuf,
@@ -63,7 +68,7 @@ pub enum MigrationCommand {
     },
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Mapping {
     version: u32,
@@ -101,10 +106,16 @@ pub struct Report {
     users: Vec<Inventory>,
     pub totals: Totals,
     pub quotas_exceeded: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preparation: Option<prepare::Preparation>,
 }
 
 pub fn execute(command: MigrationCommand) -> Result<(Report, bool)> {
     match command {
+        MigrationCommand::Prepare(request) => {
+            let json = request.json;
+            Ok((prepare::run(request)?, json))
+        }
         MigrationCommand::Inspect {
             source,
             mapping,
@@ -156,7 +167,7 @@ fn mapping(path: &Path) -> Result<Mapping> {
     let mut sources = HashSet::new();
     let mut targets = HashSet::new();
     for account in &mapping.users {
-        validate_path(&account.source_user, false)?;
+        diagnostics::source_path(&account.source_user, "Identifiant Nextcloud")?;
         validate_username(&account.username)?;
         if account.source_user.contains('/')
             || account.quota == 0
@@ -216,25 +227,14 @@ fn child_directory(root: &Dir, path: &str) -> Result<Dir> {
 
 fn inspect(source: &Path, map: &Path) -> Result<Report> {
     let mapping = mapping(map)?;
-    if std::fs::symlink_metadata(source)?.file_type().is_symlink() {
-        return Err(AppError::bad_request(
-            "La source ne doit pas être un lien symbolique.",
-        ));
-    }
-    let root = Dir::open_ambient_dir(source, ambient_authority())?;
-    if exists(&root, moving::SOURCE_GUARD)? {
-        return Err(AppError::bad_request(
-            "Ce stockage appartient déjà à un déplacement journalisé. Consultez son journal avant une autre migration.",
-        ));
-    }
-    require_marker(&root)?;
-    refuse_encryption(&root)?;
+    let root = open_source(source)?;
     let mut report = Report {
         version: 1,
         operation: "inspect".to_owned(),
         users: Vec::new(),
         totals: Totals::default(),
         quotas_exceeded: 0,
+        preparation: None,
     };
     for account in mapping.users {
         let home = child_directory(&root, &account.source_user)?;
@@ -249,7 +249,13 @@ fn inspect(source: &Path, map: &Path) -> Result<Report> {
             &mut totals,
             None,
             &mut |_, _| Ok(()),
-        )?;
+        )
+        .inspect_err(|_| {
+            eprintln!(
+                "Inventaire interrompu pour le compte Nextcloud {:?}.",
+                account.source_user
+            );
+        })?;
         let quota_exceeded = totals.bytes > account.quota;
         report.totals.files += totals.files;
         report.totals.directories += totals.directories;
@@ -268,6 +274,23 @@ fn inspect(source: &Path, map: &Path) -> Result<Report> {
         });
     }
     Ok(report)
+}
+
+fn open_source(source: &Path) -> Result<Dir> {
+    if std::fs::symlink_metadata(source)?.file_type().is_symlink() {
+        return Err(AppError::bad_request(
+            "La source ne doit pas être un lien symbolique.",
+        ));
+    }
+    let root = Dir::open_ambient_dir(source, ambient_authority())?;
+    if exists(&root, moving::SOURCE_GUARD)? {
+        return Err(AppError::bad_request(
+            "Ce stockage appartient déjà à un déplacement journalisé. Consultez son journal avant une autre migration.",
+        ));
+    }
+    require_marker(&root)?;
+    refuse_encryption(&root)?;
+    Ok(root)
 }
 
 fn scan(
@@ -294,7 +317,7 @@ fn scan(
         } else {
             format!("{path}/{name}")
         };
-        validate_path(&child, false)?;
+        diagnostics::source_path(&child, "Chemin relatif au dossier files")?;
         let metadata = root.symlink_metadata(&child)?;
         if metadata.is_symlink() || (!metadata.is_file() && !metadata.is_dir()) {
             return Err(AppError::bad_request(

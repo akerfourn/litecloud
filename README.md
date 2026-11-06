@@ -33,10 +33,13 @@ l'ensemble de ses fonctionnalités.
   stockage neuf avec révocation automatique des anciens accès.
 - Import hors ligne des fichiers locaux Nextcloud vers un stockage neuf, avec
   simulation et conservation des empreintes bcrypt/Argon2id compatibles.
+- Préparation automatique depuis le snap Nextcloud : mapping, quotas, empreintes
+  et inventaire privé, avec rapport des comptes et dossiers non liés.
 - Déplacement sans copie des contenus sur Linux, journal de reprise privé et
   retour contrôlé des fichiers actuels vers Nextcloud arrêté.
 - Construction d'un paquet Debian avec frontend, service systemd et
-  configuration persistante ; premier démarrage explicite.
+  configuration persistante ; premier démarrage explicite et redémarrage
+  conditionnel lors des mises à jour.
 
 ## Premier démarrage local
 

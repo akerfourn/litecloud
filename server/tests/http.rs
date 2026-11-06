@@ -140,6 +140,185 @@ async fn json_body(response: Response) -> Value {
     serde_json::from_slice(&bytes(response).await).expect("JSON")
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn test_unix_names_should_roundtrip_through_web_and_dav_without_glob_or_xml_interpretation() {
+    use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+    let fixture = Fixture::new(100_000).await;
+    let cookie = fixture.login("alice").await;
+    let token = fixture.token(&cookie).await;
+    let names = [
+        "key_*.png",
+        "key_A.png",
+        "12:30.txt",
+        "a?b|c<d>\"&'.txt",
+        "a\\b",
+        "CON",
+        "name.",
+        "name ",
+    ];
+    for name in names {
+        let encoded = utf8_percent_encode(name, NON_ALPHANUMERIC).to_string();
+        let dav_path = format!("/remote.php/dav/files/alice/{encoded}");
+        let created = fixture
+            .send(
+                "PUT",
+                &dav_path,
+                &token,
+                &[("if-none-match", "*")],
+                name.to_owned(),
+            )
+            .await;
+        assert_eq!(
+            created.status(),
+            StatusCode::CREATED,
+            "literal filename {name:?}"
+        );
+        let response = fixture
+            .send(
+                "GET",
+                &format!("/api/v1/content?path={encoded}"),
+                &cookie,
+                &[],
+                "",
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            response.headers()["content-disposition"]
+                .to_str()
+                .expect("header")
+                .contains(&encoded)
+        );
+        assert_eq!(
+            bytes(response).await,
+            name.as_bytes(),
+            "wildcards must remain literal"
+        );
+        assert_eq!(
+            bytes(fixture.send("GET", &dav_path, &token, &[], "").await).await,
+            name.as_bytes()
+        );
+    }
+    let listing = json_body(
+        fixture
+            .send("GET", "/api/v1/files?path=", &cookie, &[], "")
+            .await,
+    )
+    .await;
+    assert_eq!(listing.as_array().expect("file list").len(), names.len());
+    let response = fixture
+        .send(
+            "PROPFIND",
+            "/remote.php/dav/files/alice/",
+            &token,
+            &[("depth", "1")],
+            "",
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::MULTI_STATUS);
+    let xml = String::from_utf8(bytes(response).await).expect("UTF-8 XML");
+    let document = roxmltree::Document::parse(&xml).expect("escaped XML names");
+    for name in names {
+        assert!(document.descendants().any(|node| node.has_tag_name(("DAV:", "displayname")) && node.text() == Some(name)));
+    }
+    let moved_name = "moved_?:*\\.txt";
+    let moved_path = format!(
+        "/remote.php/dav/files/alice/{}",
+        utf8_percent_encode(moved_name, NON_ALPHANUMERIC)
+    );
+    assert_eq!(
+        fixture
+            .send(
+                "MOVE",
+                "/remote.php/dav/files/alice/key_%2A.png",
+                &token,
+                &[
+                    ("destination", &format!("{ORIGIN}{moved_path}")),
+                    ("overwrite", "F")
+                ],
+                ""
+            )
+            .await
+            .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        bytes(fixture.send("GET", &moved_path, &token, &[], "").await).await,
+        b"key_*.png"
+    );
+    assert_eq!(
+        bytes(
+            fixture
+                .send(
+                    "GET",
+                    "/remote.php/dav/files/alice/key_A.png",
+                    &token,
+                    &[],
+                    ""
+                )
+                .await
+        )
+        .await,
+        b"key_A.png"
+    );
+
+    // URL parsers normalize raw backslashes before filesystem checks; reject
+    // that ambiguity while accepting percent-encoded literal Unix names.
+    assert_eq!(
+        fixture
+            .send(
+                "MOVE",
+                &moved_path,
+                &token,
+                &[(
+                    "destination",
+                    &format!("{ORIGIN}/remote.php/dav/files/alice/a\\b")
+                )],
+                ""
+            )
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        fixture
+            .send(
+                "MOVE",
+                &moved_path,
+                &token,
+                &[(
+                    "destination",
+                    &format!("{ORIGIN}/remote.php/dav/files/bob/key_%2A.png")
+                )],
+                ""
+            )
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        fixture
+            .send(
+                "MOVE",
+                &moved_path,
+                &token,
+                &[(
+                    "destination",
+                    "https://attacker.invalid/remote.php/dav/files/alice/key_%2A.png"
+                )],
+                ""
+            )
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        bytes(fixture.send("GET", &moved_path, &token, &[], "").await).await,
+        b"key_*.png"
+    );
+}
+
 #[tokio::test]
 async fn test_password_should_accept_eight_characters_and_reject_shorter_changes_without_revoking_access()
  {
@@ -586,14 +765,7 @@ async fn test_security_should_reject_csrf_traversal_oversize_and_expired_session
         .status(),
         StatusCode::FORBIDDEN
     );
-    for path in [
-        "../outside",
-        "/absolute",
-        "a\\b",
-        "CON",
-        "file:secret",
-        "a/../../secret",
-    ] {
+    for path in ["../outside", "/absolute", "a/../../secret"] {
         assert_eq!(
             f.post("/api/v1/directories", &alice, json!({"path":path}))
                 .await
@@ -625,6 +797,22 @@ async fn test_security_should_reject_csrf_traversal_oversize_and_expired_session
     assert_eq!(response.headers()["x-content-type-options"], "nosniff");
     #[cfg(windows)]
     {
+        for path in [
+            "a\\b",
+            "CON",
+            "file:secret",
+            "key_*.png",
+            "a?b",
+            "name.",
+            "name ",
+        ] {
+            assert_eq!(
+                f.post("/api/v1/directories", &alice, json!({"path":path}))
+                    .await
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
         assert_eq!(
             f.send(
                 "PUT",

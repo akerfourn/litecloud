@@ -12,6 +12,43 @@ use crate::{
     test_support::{config, instance},
 };
 
+#[cfg(unix)]
+#[tokio::test]
+async fn test_backup_should_preserve_unix_filenames_through_verify_and_restore() {
+    let (directory, state, user) = instance().await;
+    let source = state.config.data_dir.clone();
+    let storage = state.storage.user(&user.id).expect("user files");
+    let names = [
+        "key_*.png",
+        "12:30.jpg",
+        "a?b|c<d>\".txt",
+        "a\\b",
+        "CON",
+        "name.",
+        "name ",
+    ];
+    for name in names {
+        storage
+            .files
+            .write(name, name.as_bytes())
+            .expect("literal filename");
+    }
+    drop(storage);
+    drop(state);
+    let snapshot = directory.path().join("snapshot");
+    create(&source, &snapshot).expect("backup");
+    verify(&snapshot).expect("verified filenames and bytes");
+    let restored = directory.path().join("restored");
+    restore(&snapshot, &restored).expect("restored backup");
+    let files = restored.join("users").join(&user.id).join("files");
+    for name in names {
+        assert_eq!(
+            std::fs::read(files.join(name)).expect("unchanged name"),
+            name.as_bytes()
+        );
+    }
+}
+
 #[tokio::test]
 async fn test_backup_should_restore_bytes_dates_users_and_wal_then_revoke_restored_accesses() {
     let (directory, state, user) = instance().await;

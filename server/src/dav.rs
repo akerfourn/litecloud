@@ -55,6 +55,11 @@ pub fn href(user: &User, path: &str, directory: bool) -> String {
 }
 
 pub fn file_path(raw: &str, user: &User) -> Result<String> {
+    if raw.contains('\\') {
+        return Err(AppError::bad_request(
+            "Antislash non encodé dans une URL WebDAV.",
+        ));
+    }
     let decoded = percent_decode_str(raw)
         .decode_utf8()
         .map_err(|_| AppError::bad_request("Chemin non UTF-8."))?;
@@ -93,6 +98,11 @@ pub fn destination(state: &AppState, headers: &HeaderMap, user: &User) -> Result
         .get("destination")
         .and_then(|value| value.to_str().ok())
         .ok_or_else(|| AppError::bad_request("Destination manquante."))?;
+    if raw.contains('\\') {
+        return Err(AppError::bad_request(
+            "Antislash non encodé dans une URL WebDAV.",
+        ));
+    }
     let origin = url::Url::parse(&state.config.public_url).map_err(|_| AppError::internal())?;
     let url = origin
         .join(raw)
