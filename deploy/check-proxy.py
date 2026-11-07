@@ -69,6 +69,11 @@ with request(
     token = json.load(response)['token']
 
 authorization = 'Basic ' + base64.b64encode(('fixture:' + token).encode()).decode()
+for collection in ['/remote.php/dav/files/fixture/', '/remote.php/webdav/']:
+    with request(collection, 'HEAD', headers={'Authorization': authorization}) as response:
+        assert response.status == 200, 'Android checks its DAV root before completing login'
+        assert response.headers['Content-Type'] == 'httpd/unix-directory'
+        assert response.read() == b''
 size = 2 * 1024 * 1024 + 37
 observed_streaming = False
 

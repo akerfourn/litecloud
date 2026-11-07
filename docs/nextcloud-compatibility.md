@@ -38,6 +38,30 @@ contient un identifiant navigateur dans le fragment de l'URL, retiré par le
 frontend après lecture ; il n'est pas envoyé comme paramètre de requête aux
 journaux HTTP.
 
+Le polling Login Flow v2 accepte un POST avec `token` dans un formulaire
+URL-encodé (Android et desktop), ou dans la query avec un corps vide, comme le
+[SDK iOS](https://github.com/nextcloud/NextcloudKit/blob/HEAD/Sources/NextcloudKit/NextcloudKit%2BLogin.swift).
+Les paramètres répétés ou contradictoires sont refusés. GET ne délivre aucun
+jeton. L'approbation explicite, l'expiration et la consommation unique sont
+identiques pour les deux formats. Ne pas journaliser les paramètres, corps ou
+réponses de ce parcours : ils contiennent des secrets de connexion.
+
+Le client Android 35.0.2 vérifie ensuite les informations OCS de l'utilisateur
+et l'existence de sa racine WebDAV par HEAD. HEAD sur une collection existante
+renvoie 200 avec ses métadonnées, sans lire ses enfants ni télécharger de
+contenu. L'authentification et l'isolation entre comptes restent obligatoires.
+Cette séquence est vérifiée dans les tests HTTP ; elle ne certifie pas une
+connexion depuis un appareil Android réel.
+
+Pour distinguer un polling absent, en attente (404), refusé ou réussi (200), le
+journal du service contient l'événement `nextcloud_login_poll` et son code HTTP.
+Il ne contient ni chemin, paramètre, jeton ni identité utilisateur :
+
+```sh
+sudo journalctl -u litecloud --since '5 minutes ago' --no-pager \
+  | grep nextcloud_login_poll
+```
+
 Les fragments sont numérotés, limités à 10000 et triés avant assemblage. Le
 serveur ne les expose pas en téléchargement. `OC-Total-Length` est vérifié à
 l'assemblage, `X-OC-Mtime` permet de conserver la date du fichier. La taille

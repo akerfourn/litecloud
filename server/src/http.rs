@@ -41,8 +41,10 @@ pub fn app(state: AppState) -> Router {
         .route("/login/v2", post(auth::begin_flow))
         .route("/login/v2/poll", post(auth::poll_flow))
         .route("/remote.php/dav", any(dav::handle))
+        .route("/remote.php/dav/", any(dav::handle))
         .route("/remote.php/dav/{*rest}", any(dav::handle))
         .route("/remote.php/webdav", any(dav::handle))
+        .route("/remote.php/webdav/", any(dav::handle))
         .route("/remote.php/webdav/{*rest}", any(dav::handle))
         .route("/ocs/v1.php/{*rest}", any(ocs::handle))
         .route("/ocs/v2.php/{*rest}", any(ocs::handle))
@@ -77,6 +79,7 @@ async fn security_headers(State(state): State<AppState>, request: Request, next:
         return StatusCode::URI_TOO_LONG.into_response();
     }
     let path = request.uri().path();
+    let login_poll = matches!(path, "/index.php/login/v2/poll" | "/login/v2/poll");
     let credentials = path.starts_with("/remote.php/") || path.starts_with("/ocs/");
     let asset = path.starts_with("/assets/");
     let native_write = path.starts_with("/api/")
@@ -91,6 +94,13 @@ async fn security_headers(State(state): State<AppState>, request: Request, next:
     };
     let mut response = next.run(request).await;
     drop(permit);
+    if login_poll {
+        tracing::info!(
+            event = "nextcloud_login_poll",
+            status = response.status().as_u16(),
+            "Nextcloud login polling response"
+        );
+    }
     let unauthorized = response.status() == StatusCode::UNAUTHORIZED;
     let headers = response.headers_mut();
     headers.insert(

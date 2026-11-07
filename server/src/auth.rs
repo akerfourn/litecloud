@@ -1,6 +1,7 @@
 use axum::{
     Json,
-    extract::State,
+    body::Bytes,
+    extract::{RawQuery, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -15,6 +16,8 @@ use crate::{
     security::{digest, hash_password, verify_password},
     state::AppState,
 };
+
+mod poll_input;
 
 #[derive(Clone)]
 pub struct Identity {
@@ -503,16 +506,14 @@ pub async fn approve_flow(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Deserialize)]
-pub struct PollInput {
-    token: String,
-}
-
 pub async fn poll_flow(
     State(state): State<AppState>,
-    axum::Form(input): axum::Form<PollInput>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+    body: Bytes,
 ) -> Result<Json<serde_json::Value>> {
-    let poll_hash = digest(&input.token);
+    let poll_token = poll_input::token(query.as_deref(), &headers, &body)?;
+    let poll_hash = digest(&poll_token);
     let now = state.now();
     let token = Zeroizing::new(format!("lc_app_{}", state.random()?));
     let token_hash = digest(&token);

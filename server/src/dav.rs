@@ -63,7 +63,12 @@ pub fn file_path(raw: &str, user: &User) -> Result<String> {
     let decoded = percent_decode_str(raw)
         .decode_utf8()
         .map_err(|_| AppError::bad_request("Chemin non UTF-8."))?;
-    let path = if let Some(rest) = decoded.strip_prefix("/remote.php/dav/files/") {
+    let path = if matches!(
+        decoded.as_ref(),
+        "/remote.php/dav" | "/remote.php/dav/" | "/remote.php/dav/files" | "/remote.php/dav/files/"
+    ) {
+        ""
+    } else if let Some(rest) = decoded.strip_prefix("/remote.php/dav/files/") {
         let (username, path) = rest.split_once('/').unwrap_or((rest, ""));
         if username != user.username {
             return Err(AppError::new(
@@ -77,11 +82,6 @@ pub fn file_path(raw: &str, user: &User) -> Result<String> {
             return Err(AppError::bad_request("Chemin WebDAV invalide."));
         }
         path.strip_prefix('/').unwrap_or(path)
-    } else if matches!(
-        decoded.as_ref(),
-        "/remote.php/dav" | "/remote.php/dav/" | "/remote.php/dav/files" | "/remote.php/dav/files/"
-    ) {
-        ""
     } else {
         return Err(AppError::new(
             StatusCode::NOT_FOUND,

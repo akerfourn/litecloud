@@ -254,7 +254,7 @@ pub async fn download(
     })?;
     let guard = Arc::new(state.mutations.clone().lock_owned().await);
     let entry = inspect_guarded(state, user, path, &guard).await?;
-    if entry.disk.is_directory {
+    if entry.disk.is_directory && !head {
         return Err(AppError::new(
             StatusCode::CONFLICT,
             "Sélectionnez un fichier.",
@@ -271,6 +271,9 @@ pub async fn download(
         })
     {
         return Ok(StatusCode::NOT_MODIFIED.into_response());
+    }
+    if entry.disk.is_directory {
+        return directory_head(&entry, &etag);
     }
     let storage = state.storage.clone();
     let uid = user.id.clone();
@@ -336,6 +339,26 @@ pub async fn download(
                 .map_err(|_| AppError::internal())?,
         );
     }
+    Ok(response)
+}
+
+fn directory_head(entry: &Entry, etag: &str) -> Result<Response> {
+    let mut response = StatusCode::OK.into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        "content-type",
+        HeaderValue::from_static("httpd/unix-directory"),
+    );
+    headers.insert(
+        "etag",
+        HeaderValue::from_str(etag).map_err(|_| AppError::internal())?,
+    );
+    let modified = UNIX_EPOCH + Duration::from_secs(entry.disk.modified.max(0) as u64);
+    headers.insert(
+        "last-modified",
+        HeaderValue::from_str(&httpdate::fmt_http_date(modified))
+            .map_err(|_| AppError::internal())?,
+    );
     Ok(response)
 }
 

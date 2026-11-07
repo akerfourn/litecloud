@@ -517,6 +517,215 @@ async fn test_native_files_should_roundtrip_and_restore_when_authenticated() {
 }
 
 #[tokio::test]
+async fn test_dav_head_should_check_collections_without_listing_or_crossing_user_roots() {
+    let f = Fixture::new(100_000).await;
+    let alice = f.login("alice").await;
+    let token = f.token(&alice).await;
+    assert_eq!(
+        f.send("MKCOL", "/remote.php/dav/files/alice/docs", &token, &[], "")
+            .await
+            .status(),
+        StatusCode::CREATED
+    );
+    let file = "/remote.php/dav/files/alice/docs/private.txt";
+    assert_eq!(
+        f.send("PUT", file, &token, &[], "secret").await.status(),
+        StatusCode::CREATED
+    );
+    for path in [
+        "/remote.php/dav/",
+        "/remote.php/dav/files/",
+        "/remote.php/webdav/",
+        "/remote.php/dav/files/alice/",
+        "/remote.php/dav/files/alice/docs/",
+    ] {
+        let response = f.send("HEAD", path, &token, &[], "").await;
+        assert_eq!(response.status(), StatusCode::OK, "collection {path}");
+        assert_eq!(response.headers()["content-type"], "httpd/unix-directory");
+        assert!(response.headers().contains_key("last-modified"));
+        let etag = response.headers()["etag"].to_str().unwrap().to_owned();
+        assert!(
+            bytes(response).await.is_empty(),
+            "HEAD must not enumerate or download contents"
+        );
+        let unchanged = f
+            .send("HEAD", path, &token, &[("if-none-match", &etag)], "")
+            .await;
+        assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
+        assert!(bytes(unchanged).await.is_empty());
+    }
+    assert_eq!(
+        f.send("HEAD", "/remote.php/webdav/", "", &[], "")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    for path in [
+        "/remote.php/dav/files/bob/",
+        "/remote.php/dav/files/alice/missing/",
+    ] {
+        assert_eq!(
+            f.send("HEAD", path, &token, &[], "").await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    let response = f.send("HEAD", file, &token, &[], "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-length"], "6");
+    assert!(bytes(response).await.is_empty());
+    assert_eq!(
+        f.send("GET", file, &token, &[], "").await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        f.send("GET", "/remote.php/webdav/", &token, &[], "")
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+}
+
+#[tokio::test]
+async fn test_login_flow_should_accept_ios_query_polling_without_a_content_type() {
+    let f = Fixture::new(100_000).await;
+    let alice = f.login("alice").await;
+    for endpoint in ["/index.php/login/v2", "/login/v2"] {
+        let flow = json_body(f.send("POST", endpoint, "", &[], "").await).await;
+        let poll = format!(
+            "{endpoint}/poll?token={}",
+            flow["poll"]["token"].as_str().unwrap()
+        );
+        let browser = flow["login"]
+            .as_str()
+            .unwrap()
+            .split("#flow=")
+            .nth(1)
+            .unwrap();
+        assert_eq!(
+            f.send("POST", &poll, "", &[], "").await.status(),
+            StatusCode::NOT_FOUND,
+            "the iOS SDK posts an empty body with its token in the query"
+        );
+        assert_eq!(
+            f.post("/api/v1/auth/approve", &alice, json!({"flow": browser}))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            f.send("GET", &poll, "", &[], "").await.status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        let response = f.send("POST", &poll, "", &[], "").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let credentials = json_body(response).await;
+        assert_eq!(credentials["server"], ORIGIN);
+        assert_eq!(credentials["loginName"], "alice");
+        let basic = format!(
+            "Basic {}",
+            STANDARD.encode(format!(
+                "alice:{}",
+                credentials["appPassword"].as_str().unwrap()
+            ))
+        );
+        assert_eq!(
+            f.send("GET", "/ocs/v2.php/cloud/user?format=json", &basic, &[], "")
+                .await
+                .status(),
+            StatusCode::OK,
+            "the issued token must authenticate the client"
+        );
+        assert_eq!(
+            f.send("POST", &poll, "", &[], "").await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_login_flow_should_reject_ambiguous_poll_tokens_without_consuming_the_grant() {
+    let f = Fixture::new(100_000).await;
+    let alice = f.login("alice").await;
+    let flow = json_body(f.send("POST", "/login/v2", "", &[], "").await).await;
+    let token = flow["poll"]["token"].as_str().unwrap();
+    let browser = flow["login"]
+        .as_str()
+        .unwrap()
+        .split("#flow=")
+        .nth(1)
+        .unwrap();
+    assert_eq!(
+        f.post("/api/v1/auth/approve", &alice, json!({"flow": browser}))
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    let path = format!("/login/v2/poll?token={token}");
+    let form_headers = [(
+        "content-type",
+        "application/x-www-form-urlencoded; charset=UTF-8",
+    )];
+    let response = f
+        .send("POST", &path, "", &form_headers, "token=other-token")
+        .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json_body(response).await["error"],
+        "Paramètre de connexion absent ou ambigu."
+    );
+    let duplicate = format!("{path}&token={token}");
+    assert_eq!(
+        f.send("POST", &duplicate, "", &[], "").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let duplicate_form = format!("token={token}&token={token}");
+    assert_eq!(
+        f.send("POST", "/login/v2/poll", "", &form_headers, duplicate_form)
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        f.send(
+            "POST",
+            &path,
+            "",
+            &[("content-type", "application/json")],
+            "{}"
+        )
+        .await
+        .status(),
+        StatusCode::UNSUPPORTED_MEDIA_TYPE
+    );
+    assert_eq!(
+        f.send("POST", "/login/v2/poll", "", &[], "").await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        f.send("POST", &path, "", &form_headers, format!("token={token}"))
+            .await
+            .status(),
+        StatusCode::OK,
+        "invalid requests must neither consume the grant nor issue a token"
+    );
+    assert_eq!(
+        f.send("POST", &path, "", &[], "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let count = f
+        .state
+        .db
+        .call(|db| {
+            Ok(db.query_row("SELECT COUNT(*) FROM app_tokens", [], |row| {
+                row.get::<_, i64>(0)
+            })?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[tokio::test]
 async fn test_nextcloud_should_connect_once_and_perform_common_dav_operations() {
     let f = Fixture::new(100_000).await;
     let alice = f.login("alice").await;
@@ -585,6 +794,16 @@ async fn test_nextcloud_should_connect_once_and_perform_common_dav_operations() 
         ))
     );
     let root = "/remote.php/dav/files/alice/";
+    let user = f
+        .send("GET", "/ocs/v2.php/cloud/user?format=json", &basic, &[], "")
+        .await;
+    assert_eq!(user.status(), StatusCode::OK);
+    assert_eq!(json_body(user).await["ocs"]["data"]["id"], "alice");
+    assert_eq!(
+        f.send("HEAD", root, &basic, &[], "").await.status(),
+        StatusCode::OK,
+        "Android 35.0.2 checks the DAV root after obtaining the app token and user ID"
+    );
     assert_eq!(
         f.send("MKCOL", &format!("{root}docs"), &basic, &[], "")
             .await
