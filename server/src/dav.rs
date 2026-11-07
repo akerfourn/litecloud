@@ -342,6 +342,10 @@ fn property_value(property: &Property, entry: &Entry, user: &User, used: u64) ->
         (DAV, "displayname") => escape(&entry.disk.name),
         (DAV, "resourcetype") if entry.disk.is_directory => "<d:collection/>".to_owned(),
         (DAV, "resourcetype" | "supported-report-set") => String::new(),
+        (DAV, "getcontentlength") if entry.disk.is_directory => "0".to_owned(),
+        (OC, "size") if entry.size_status == crate::folder_sizes::SizeStatus::Pending => {
+            "-1".to_owned()
+        }
         (DAV, "getcontentlength") | (OC, "size") => entry.disk.size.to_string(),
         (DAV, "getcontenttype") if entry.disk.is_directory => "httpd/unix-directory".to_owned(),
         (DAV, "getcontenttype") => mime_guess::from_path(&entry.disk.name)

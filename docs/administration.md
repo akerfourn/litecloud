@@ -11,9 +11,11 @@ dans une évolution ultérieure.
 
 ## Mettre à jour une instance existante
 
-La première ouverture avec 0.6.0 migre SQLite au schéma 3. Les comptes existants
-restent sans rôle administrateur et sans 2FA jusqu'à leur configuration
-explicite. Les sessions existantes restent utilisables pour ces comptes.
+La première ouverture avec 0.6.0 migre SQLite au schéma 3. La version 0.7.0
+ajoute ensuite le schéma 4 pour le
+[cache des tailles de dossiers](folder-sizes.md). Les comptes existants restent
+sans rôle administrateur et sans 2FA jusqu'à leur configuration explicite. Les
+sessions existantes restent utilisables pour ces comptes.
 
 Préserver une sauvegarde récente des fichiers. Pour conserver aussi l'ancienne
 base avant cette migration, le script suivant sauvegarde **uniquement les

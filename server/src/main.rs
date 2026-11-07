@@ -73,9 +73,13 @@ async fn run(state: AppState) -> io::Result<()> {
     let listener = TcpListener::bind(state.config.listen_addr).await?;
     info!(address = %listener.local_addr()?, "LiteCloud listening");
 
-    axum::serve(listener, app(state))
+    let folder_sizes = state.start_folder_sizes();
+    let result = axum::serve(listener, app(state))
         .with_graceful_shutdown(shutdown_signal())
-        .await
+        .await;
+    folder_sizes.abort();
+    let _ = folder_sizes.await;
+    result
 }
 
 async fn shutdown_signal() {

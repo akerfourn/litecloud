@@ -1,6 +1,6 @@
-import { formatSize } from './api';
 import { FileActions, type FileActionsProps } from './file-actions';
 import { FileSymbol } from './file-symbol';
+import { sizeLabel, sizeTitle } from './folder-sizes';
 import { useFolderDrop, type FileDrag } from './use-file-move';
 
 export interface FileItemProps extends FileActionsProps {
@@ -26,8 +26,8 @@ export function FileCard({
     if (entry.is_directory) onOpen(entry.path);
     else onInspect(entry);
   }
-  let detail = formatSize(entry.size);
-  if (entry.is_directory) detail = 'Dossier';
+  let detail = sizeLabel(entry);
+  if (entry.is_directory) detail = `Dossier · ${detail}`;
   let dropEvents = {};
   if (entry.is_directory) dropEvents = target.events;
   return (
@@ -51,7 +51,7 @@ export function FileCard({
           <FileSymbol entry={entry} large />
         </div>
         <strong>{entry.name}</strong>
-        <span>{detail}</span>
+        <span title={sizeTitle(entry)}>{detail}</span>
       </button>
     </article>
   );

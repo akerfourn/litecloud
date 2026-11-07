@@ -7,6 +7,8 @@ litecloud (0.7.0-1) unstable; urgency=medium
   * Restrict list dragging to a handle revealed on row hover or keyboard focus.
   * Adopt a cloud-shaped folder icon with a shorter body and theme-aware
     blue-gray colors.
+  * Cache recursive folder sizes with resumable, paced background calculation.
+  * Refresh pending sizes in the web UI and expose totals through WebDAV.
 
  -- LiteCloud local packaging <root@localhost>  Sat, 07 Nov 2026 13:00:00 +0000
 

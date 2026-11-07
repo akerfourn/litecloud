@@ -31,6 +31,7 @@ pub struct Entry {
     pub disk: DiskEntry,
     pub id: i64,
     pub etag: String,
+    pub size_status: crate::folder_sizes::SizeStatus,
 }
 
 type StorageGuard = Arc<OwnedMutexGuard<()>>;
@@ -131,7 +132,8 @@ async fn register(
             let _guard = guard;
             let transaction = db.transaction()?;
             let mut result = Vec::with_capacity(entries.len());
-            for disk in entries {
+            for mut disk in entries {
+                let size_status = crate::folder_sizes::decorate(&transaction, &uid, &mut disk)?;
                 let existing: Option<(i64, bool, i64, i64, String)> = transaction
                     .query_row(
                         "SELECT id, is_directory, size, modified, etag FROM entries
@@ -153,11 +155,21 @@ async fn register(
                     && (disk.is_directory
                         || (size as u64 == disk.size && modified == disk.modified))
                 {
-                    result.push(Entry { disk, id, etag });
+                    result.push(Entry {
+                        disk,
+                        id,
+                        etag,
+                        size_status,
+                    });
                     continue;
                 }
                 let etag = generation.clone();
-                let size = i64::try_from(disk.size).map_err(|_| AppError::internal())?;
+                // Directory aggregates live in folder_sizes; entries keeps filesystem metadata.
+                let size = if disk.is_directory {
+                    0
+                } else {
+                    i64::try_from(disk.size).map_err(|_| AppError::internal())?
+                };
                 transaction.execute(
                     "INSERT INTO entries(user_id, path, is_directory, size, modified, etag)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)
@@ -171,7 +183,12 @@ async fn register(
                     params![uid, disk.path],
                     |row| row.get(0),
                 )?;
-                result.push(Entry { disk, id, etag });
+                result.push(Entry {
+                    disk,
+                    id,
+                    etag,
+                    size_status,
+                });
             }
             transaction.commit()?;
             Ok(result)
@@ -682,10 +699,13 @@ pub async fn touch(state: &AppState, user: &User, path: &str, include_file: bool
     };
     let uid = user.id.clone();
     let generation = state.random()?;
+    let now = state.now();
+    let changed_path = path.to_owned();
     state
         .db
         .call(move |db| {
             let transaction = db.transaction()?;
+            crate::folder_sizes::invalidate(&transaction, &uid, &changed_path, now)?;
             for path in paths {
                 transaction.execute(
                     "UPDATE entries SET etag = ?1 WHERE user_id = ?2 AND path = ?3",
@@ -772,13 +792,18 @@ pub async fn mutate(
                 Ok(storage.user(&uid)?.trash_entry(&id)?.path)
             })
             .await?;
+            crate::folder_sizes::reset(&state, &user, &restored).await?;
             touch(&state, &user, &restored, true).await?;
         }
         if let Some(source) = &previous {
             touch(&state, &user, source, true).await?;
         }
         if let Mutation::Move { to, .. } | Mutation::Copy { to, .. } = &mutation {
+            crate::folder_sizes::reset(&state, &user, to).await?;
             touch(&state, &user, to, true).await?;
+        }
+        if let Mutation::Directory(path) = &mutation {
+            crate::folder_sizes::reset(&state, &user, path).await?;
         }
         let clear_index = matches!(
             mutation,
@@ -829,6 +854,7 @@ pub async fn mutate(
                      AND (path = ?2 OR substr(path, 1, length(?2) + 1) = ?2 || '/')",
                         params![to, from, uid],
                     )?;
+                    crate::folder_sizes::cache::moved(&transaction, &uid, &from, &to)?;
                     transaction.commit()?;
                     Ok(())
                 })

@@ -67,6 +67,7 @@ const entries = [
   path: name,
   is_directory: directory,
   size,
+  size_status: 'ready',
   modified,
   etag: `fixture-${index}`,
 }));
@@ -77,6 +78,7 @@ entries.push(
     path: 'Documents/Archives',
     is_directory: true,
     size: 0,
+    size_status: 'ready',
     modified,
     etag: 'fixture-archives',
   },
@@ -86,6 +88,7 @@ entries.push(
     path: 'Photos de famille/Été',
     is_directory: true,
     size: 0,
+    size_status: 'ready',
     modified,
     etag: 'fixture-summer',
   },
@@ -100,6 +103,12 @@ entries.push(
   },
 );
 const folderRequests = [];
+const sizeRequests = [];
+let finishFolderSizes = false;
+entries.find((entry) => entry.path === 'Documents').size = 328107;
+entries.find((entry) => entry.path === 'Photos de famille').size_status = 'pending';
+entries.find((entry) => entry.path === 'Petits projets').size = 2048;
+entries.find((entry) => entry.path === 'Petits projets').size_status = 'stale';
 const transfers = [];
 const uploads = [];
 let loggedIn = true;
@@ -232,6 +241,28 @@ const server = createServer(async (request, response) => {
     const parent = url.searchParams.get('path') ?? '';
     folderRequests.push(parent);
     json(entries.filter((entry) => entry.path.split('/').slice(0, -1).join('/') === parent));
+    return;
+  }
+  if (url.pathname === '/api/v1/folder-sizes') {
+    const parent = url.searchParams.get('path') ?? '';
+    sizeRequests.push(parent);
+    const sizes = entries.filter(
+      (entry) => entry.is_directory && entry.path.split('/').slice(0, -1).join('/') === parent,
+    );
+    json(
+      sizes.map((entry) => {
+        if (finishFolderSizes) {
+          entry.size_status = 'ready';
+          if (entry.path === 'Photos de famille') entry.size = 2480412;
+        }
+        return {
+          path: entry.path,
+          size: entry.size,
+          size_status: entry.size_status ?? 'pending',
+          etag: entry.etag,
+        };
+      }),
+    );
     return;
   }
   if (
@@ -513,6 +544,23 @@ try {
   );
   await ready("document.querySelector('.storage-meter progress') !== null");
   await screenshot('files-list.png');
+  const initialSizeRequests = folderRequests.length;
+  await ready(
+    "Array.from(document.querySelectorAll('.file-size')).some(cell => cell.textContent === 'Calcul en cours…')",
+  );
+  await ready(
+    "Array.from(document.querySelectorAll('.file-size')).some(cell => cell.textContent === '≈ 2 Kio')",
+  );
+  finishFolderSizes = true;
+  await ready(
+    "!Array.from(document.querySelectorAll('.file-size')).some(cell => cell.textContent.includes('Calcul en cours'))",
+  );
+  assert(sizeRequests.length >= 1, 'folder sizes should refresh progressively');
+  assert.equal(
+    folderRequests.length,
+    initialSizeRequests,
+    'size refresh must not relist the filesystem',
+  );
   assert.equal(
     await evaluate(
       "Array.from(document.querySelectorAll('.file-label')).every(button => !button.draggable && getComputedStyle(button).cursor === 'pointer')",

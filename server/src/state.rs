@@ -121,6 +121,10 @@ impl AppState {
         (self.secrets.random)()
     }
 
+    pub fn start_folder_sizes(&self) -> tokio::task::JoinHandle<()> {
+        crate::folder_sizes::start(self.clone())
+    }
+
     pub fn limit_login(&self) -> Result<()> {
         let now = self.now();
         let mut rate = self.rate.lock().map_err(|_| AppError::internal())?;

@@ -53,6 +53,17 @@ pub async fn get(
     files::download(&state, &user, &query.path, &headers, false).await
 }
 
+pub async fn folder_sizes(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<FileQuery>,
+) -> Result<Json<Vec<crate::folder_sizes::FolderSize>>> {
+    let user = browser_identity(&state, &headers, false).await?.user;
+    Ok(Json(
+        crate::folder_sizes::list(&state, &user, &query.path).await?,
+    ))
+}
+
 pub async fn put(
     State(state): State<AppState>,
     Query(query): Query<FileQuery>,

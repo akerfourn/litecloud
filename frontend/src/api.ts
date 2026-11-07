@@ -17,14 +17,24 @@ export interface LoginChallenge {
   challenge: string;
 }
 
+export type SizeStatus = 'ready' | 'pending' | 'stale';
+
 export interface FileEntry {
   id: number;
   name: string;
   path: string;
   is_directory: boolean;
   size: number;
+  size_status?: SizeStatus;
   modified: number;
   etag: string;
+}
+
+export interface FolderSize {
+  path: string;
+  size: number;
+  size_status: SizeStatus;
+  etag: string | null;
 }
 
 export interface TrashEntry {

@@ -50,4 +50,16 @@ describe('local file organization', () => {
     expect(previewType(file('folder.txt', { is_directory: true }))).toBeNull();
     expect(contentUrl('été/a&b.txt')).toBe('/api/v1/content?path=%C3%A9t%C3%A9%2Fa%26b.txt');
   });
+  it('sorts known folder sizes before pending totals, including empty folders', () => {
+    const entries = [
+      file('A pending', { is_directory: true, size: 0, size_status: 'pending' }),
+      file('B empty', { is_directory: true, size: 0, size_status: 'ready' }),
+      file('C large', { is_directory: true, size: 1024, size_status: 'stale' }),
+    ];
+    expect(visibleEntries(entries, '', 'all', 'size').map((entry) => entry.name)).toEqual([
+      'C large',
+      'B empty',
+      'A pending',
+    ]);
+  });
 });

@@ -1,5 +1,6 @@
 import type { FileEntry } from './api';
 import type { IconName } from './icons';
+import { hasSize } from './folder-sizes';
 
 export type FileKind = 'folder' | 'image' | 'document' | 'video' | 'audio' | 'archive' | 'other';
 export type FileCategory = 'all' | Exclude<FileKind, 'folder'>;
@@ -77,6 +78,8 @@ export function visibleEntries(
     .sort((left, right) => {
       if (left.is_directory !== right.is_directory)
         return Number(right.is_directory) - Number(left.is_directory);
+      if (sort === 'size' && hasSize(left) !== hasSize(right))
+        return Number(hasSize(right)) - Number(hasSize(left));
       if (sort === 'size' && left.size !== right.size) return right.size - left.size;
       if (sort === 'modified' && left.modified !== right.modified)
         return right.modified - left.modified;

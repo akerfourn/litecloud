@@ -1,8 +1,8 @@
-import { formatSize } from './api';
 import { FileActions } from './file-actions';
 import type { FileItemProps } from './file-card';
 import { FileSymbol } from './file-symbol';
 import { Icon } from './icons';
+import { sizeLabel, sizeTitle } from './folder-sizes';
 import { useFolderDrop } from './use-file-move';
 
 export function FileRow({
@@ -32,8 +32,7 @@ export function FileRow({
     if (entry.is_directory) onOpen(entry.path);
     else onInspect(entry);
   }
-  let size = formatSize(entry.size);
-  if (entry.is_directory) size = '—';
+  const size = sizeLabel(entry);
   let dropEvents = {};
   if (entry.is_directory) dropEvents = target.events;
   return (
@@ -63,7 +62,9 @@ export function FileRow({
           </button>
         </div>
       </td>
-      <td className="file-size">{size}</td>
+      <td className="file-size" title={sizeTitle(entry)}>
+        {size}
+      </td>
       <td className="file-date">
         {new Date(entry.modified * 1000).toLocaleDateString('fr-FR', {
           day: 'numeric',

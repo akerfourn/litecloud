@@ -279,7 +279,7 @@ fn revoke_restored_access(path: &Path) -> Result<u64> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let integrity: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     let broken_references = connection.prepare("PRAGMA foreign_key_check")?.exists([])?;
-    if !(1..=3).contains(&version) || integrity != "ok" || broken_references {
+    if !(1..=4).contains(&version) || integrity != "ok" || broken_references {
         return Err(AppError::bad_request(
             "La base sauvegardée est endommagée ou incompatible.",
         ));

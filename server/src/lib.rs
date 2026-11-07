@@ -8,6 +8,7 @@ mod database;
 mod dav;
 mod error;
 mod files;
+mod folder_sizes;
 mod http;
 mod maintenance;
 mod mfa;

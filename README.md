@@ -19,6 +19,8 @@ l'ensemble de ses fonctionnalités.
   gestion des quotas réservée aux sessions administrateur validées avec 2FA.
 - Dossiers, liste, upload, téléchargement avec reprise HTTP, renommage,
   déplacement et copie de fichiers ou dossiers.
+- [Tailles récursives des dossiers](docs/folder-sizes.md), calculées par petits
+  lots en arrière-plan et conservées dans SQLite, pour le web et WebDAV.
 - Corbeille avec restauration et suppression définitive confirmée dans le web.
   Les versions remplacées sont également conservées dans la corbeille.
 - Interface adaptative, thèmes clair/sombre, vues liste/grille, recherche et

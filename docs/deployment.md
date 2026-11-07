@@ -279,6 +279,11 @@ transition depuis une ancienne politique d'arrêt dans `preinst`. Les migrations
 SQLite s'appliquent à l'ouverture. Un retour à un ancien binaire après migration
 demande la sauvegarde de base correspondante.
 
+En 0.7.0, le schéma passe à 4 et le service calcule progressivement les
+[tailles des dossiers](folder-sizes.md) en arrière-plan. Préserver la base et sa
+clé MFA avant cette mise à jour, y compris en venant de 0.6.x. Les anciens
+binaires 0.6.x ne prennent pas en charge le schéma 4.
+
 `apt remove litecloud` conserve la configuration ; `apt purge litecloud` retire
 les conffiles. Aucun script ne supprime le stockage ou le compte système, ni ne
 change récursivement les propriétaires de fichiers existants. Sauvegarder

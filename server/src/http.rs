@@ -34,6 +34,7 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/auth/approve", post(auth::approve_flow))
         .route("/v1/auth/flow-info", post(auth::flow_info))
         .route("/v1/files", get(native::list))
+        .route("/v1/folder-sizes", get(native::folder_sizes))
         .route("/v1/content", get(native::get).put(native::put))
         .route("/v1/directories", post(native::directory))
         .route("/v1/move", post(native::move_entry))

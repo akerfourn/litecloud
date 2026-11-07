@@ -42,6 +42,7 @@ pub async fn reindex(state: &AppState, username: String, dry_run: bool) -> Resul
     let uid = user.id.clone();
     let storage = state.storage.clone();
     let generation = state.random()?;
+    let now = state.now();
     let report = state
         .db
         .call(move |db| {
@@ -56,6 +57,7 @@ pub async fn reindex(state: &AppState, username: String, dry_run: bool) -> Resul
                 [&user.id],
             )?;
             transaction.execute("DELETE FROM temp.reindex_seen", [])?;
+            crate::folder_sizes::cache::reset_user(&transaction, &user.id, now)?;
             if dry_run {
                 transaction.rollback()?;
             } else {
