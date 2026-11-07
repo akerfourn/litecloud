@@ -5,6 +5,8 @@ litecloud (0.7.0-1) unstable; urgency=medium
   * Serialize display usage scans without reading file contents.
   * Clarify the shared refresh icon across the web interface.
   * Restrict list dragging to a handle revealed on row hover or keyboard focus.
+  * Adopt a cloud-shaped folder icon with a shorter body and theme-aware
+    blue-gray colors.
 
  -- LiteCloud local packaging <root@localhost>  Sat, 07 Nov 2026 13:00:00 +0000
 

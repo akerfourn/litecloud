@@ -9,6 +9,8 @@
   --surface: #fffefa;
   --surface-soft: #f2f4ed;
   --line: #e2e7dc;
+  --folder-fill: #e1e6e8;
+  --folder-stroke: #6b7e88;
   --text: #263d34;
   --muted: #647366;
   --green: #32634f;
@@ -24,6 +26,8 @@
   --surface: #1c2e26;
   --surface-soft: #21372c;
   --line: #31473a;
+  --folder-fill: #3d4c51;
+  --folder-stroke: #a5bac1;
   --text: #e4eade;
   --muted: #a0b1a1;
   --green: #b4d59b;
@@ -922,11 +926,11 @@ tbody tr:hover {
 }
 .file-symbol[data-kind='folder'] {
   background: transparent;
-  color: #c59a54;
+  color: var(--folder-stroke);
 }
 .file-symbol[data-kind='folder'] > .icon {
-  fill: #edce87;
-  stroke: #c59a54;
+  fill: var(--folder-fill);
+  stroke: var(--folder-stroke);
   width: 33px;
   height: 32px;
   stroke-width: 1;
@@ -974,7 +978,6 @@ tbody tr:hover {
 .file-symbol-large[data-kind='folder'] > .icon {
   width: 91px;
   height: 82px;
-  filter: drop-shadow(0 7px 7px #bda66f20);
 }
 .file-actions {
   position: relative;
