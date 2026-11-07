@@ -25,7 +25,7 @@ const paths = {
   video: 'M3 5h18v14H3V5Zm6 3v8l7-4-7-4Z',
   audio: 'M9 18V5l12-2v13M9 9l12-2M9 18a3 3 0 1 1-3-3c2 0 3 1 3 3Zm12-2a3 3 0 1 1-3-3c2 0 3 1 3 3Z',
   archive: 'M3 3h18v5H3V3Zm2 5v13h14V8M10 12h4',
-  refresh: 'M20 7v5h-5M4 17v-5h5M5.5 7a8 8 0 0 1 13-2L20 8M4 16l1.5 3a8 8 0 0 0 13-2',
+  refresh: 'M20 4v5h-5M4 20v-5h5M4 9a8.5 8.5 0 0 1 16 0M20 15a8.5 8.5 0 0 1-16 0',
   logout: 'M9 4H4v16h5M9 12h12m-5-5 5 5-5 5',
   lock: 'M6 10h12v11H6V10Zm2 0V6a4 4 0 0 1 8 0v4M12 14v3',
   arrow: 'M5 19 19 5M5 5h14v14',

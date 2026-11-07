@@ -3,6 +3,7 @@ litecloud (0.7.0-1) unstable; urgency=medium
   * Present users in a compact admin list with quota editing in a dialog.
   * Display per-account usage with progressive requests and shared caching.
   * Serialize display usage scans without reading file contents.
+  * Clarify the shared refresh icon across the web interface.
 
  -- LiteCloud local packaging <root@localhost>  Sat, 07 Nov 2026 13:00:00 +0000
 
