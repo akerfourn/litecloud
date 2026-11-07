@@ -201,6 +201,18 @@ aperçu texte sans exécution de HTML, création de dossier, thème et absence d
 débordement horizontal sur mobile. Il conserve les captures dans
 `.cache/ui-check/` et supprime son profil de navigateur après fermeture.
 
+Pour vérifier les modifications sans build du frontend, utiliser :
+
+```sh
+npm run check:ui -- --dev
+```
+
+Ce mode sert les sources avec Vite dans le même environnement de données
+fictives, sans connexion au backend personnel. Les styles de développement
+utilisent un nonce CSP de test. Il vérifie aussi la liste admin compacte, la
+modale de quota, le retour du focus et le chargement séquentiel des mesures, y
+compris après une erreur. Aucun paquet de production n'est construit.
+
 Ce scénario complète les tests de l'API réelle ; il ne remplace pas les tests
 d'intégration du backend ni les essais des applications Nextcloud. Il reste
 séparé de `npm run check` pour ne pas imposer un navigateur aux contributeurs.

@@ -9,107 +9,261 @@
   color: var(--green-ink);
   font-size: 12px;
 }
-.admin-overview {
+.admin-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 20px;
+  gap: 20px;
+  margin: 4px 0 18px;
+}
+.admin-toolbar h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 18px;
+}
+.admin-toolbar p {
+  margin: 6px 0 0;
+  font-size: 12px;
 }
 .admin-count {
-  font-size: 36px;
-  font-weight: 600;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-.admin-count small {
+  padding: 4px 8px;
+  background: var(--green-soft);
+  color: var(--green-ink);
+  border-radius: 8px;
   font-size: 12px;
-  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.admin-accounts.card {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 14px;
+}
+.admin-users-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.admin-users-table th,
+.admin-users-table td {
+  padding: 15px 16px;
+  width: auto;
+  text-align: left;
+}
+.admin-users-table thead th {
+  background: var(--surface-soft);
   color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
-.admin-explanation {
-  margin-bottom: 24px;
-  font-size: 12px;
-  line-height: 1.7;
+.admin-users-table th:first-child {
+  width: 32%;
 }
-.admin-accounts {
-  display: grid;
-  gap: 14px;
+.admin-users-table th:nth-child(2) {
+  width: 24%;
 }
-.admin-account {
-  display: grid;
-  grid-template-columns: minmax(150px, 1fr) minmax(150px, 1fr) minmax(230px, 1fr);
-  align-items: center;
-  gap: 20px;
+.admin-users-table th:nth-child(3) {
+  width: 36%;
+}
+.admin-users-table th:last-child {
+  width: 8%;
+}
+.admin-account + .admin-account {
+  border-top: 1px solid var(--line);
+}
+.admin-users-table tbody th {
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.admin-users-table tbody th,
+.admin-users-table tbody td {
+  border-bottom: 0;
+  vertical-align: middle;
 }
 .admin-person {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 11px;
   min-width: 0;
 }
-.admin-person h3 {
-  margin: 0;
-  overflow-wrap: anywhere;
+.admin-person .avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+  flex-shrink: 0;
 }
-.admin-person p {
-  margin: 4px 0 0;
+.admin-person > div {
+  min-width: 0;
+}
+.admin-person strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.admin-person .muted {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
 }
 .admin-badges {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 6px;
 }
 .admin-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 9px;
-  border-radius: 8px;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 6px;
   background: var(--bg);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 10px;
+  white-space: nowrap;
 }
 .admin-badge[data-active='true'] {
   color: var(--green-ink);
   background: var(--hero);
 }
 .admin-badge .icon {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
 }
-.admin-quota {
-  display: flex;
-  align-items: end;
-  gap: 10px;
+.admin-usage {
+  font-size: 11px;
 }
-.admin-quota label {
-  flex: 1;
-  min-width: 0;
-}
-.admin-quota input {
+.admin-usage progress {
+  display: block;
   width: 100%;
-  min-width: 80px;
+  height: 5px;
+  border: 0;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--line);
+  accent-color: var(--green);
+  margin: 0 0 8px;
 }
-.admin-quota button {
-  flex-shrink: 0;
+.admin-usage progress::-webkit-progress-bar {
+  background: var(--line);
 }
-.admin-account > .error,
+.admin-usage progress::-webkit-progress-value {
+  background: var(--green);
+  border-radius: 99px;
+}
+.admin-usage progress::-moz-progress-bar {
+  background: var(--green);
+  border-radius: 99px;
+}
+.admin-usage-detail {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.admin-usage-detail strong {
+  font-weight: 500;
+  color: var(--text);
+}
+.admin-usage[data-full='true'] progress {
+  accent-color: var(--accent);
+}
+.admin-usage[data-full='true'] progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.admin-usage[data-full='true'] progress::-moz-progress-bar {
+  background: var(--accent);
+}
+.admin-users-table .admin-actions {
+  padding-left: 0;
+  text-align: right;
+}
+.admin-actions button {
+  padding: 8px;
+  border-radius: 9px;
+}
+.admin-actions .icon {
+  width: 16px;
+  height: 16px;
+}
+.admin-explanation {
+  margin: 16px 0 0;
+  font-size: 11px;
+  line-height: 1.7;
+}
 .admin-saved {
-  grid-column: 1 / -1;
-  margin: 0;
+  margin: 0 0 12px;
   font-size: 12px;
-}
-.admin-saved {
   color: var(--green-ink);
 }
-@media (max-width: 1050px) {
-  .admin-account {
-    grid-template-columns: 1fr 1fr;
+.admin-dialog-heading {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.admin-dialog-heading p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.admin-quota-dialog h2 {
+  font-size: 21px;
+}
+.admin-dialog-storage {
+  background: var(--surface-soft);
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 13px;
+}
+.admin-dialog-storage p {
+  margin: 0;
+}
+.admin-quota-explanation {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+}
+@media (max-width: 800px) {
+  .admin-users-table thead {
+    display: none;
   }
-  .admin-quota {
+  .admin-users-table tbody {
+    display: block;
+  }
+  .admin-account {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 16px;
+    gap: 13px 14px;
+  }
+  .admin-users-table .admin-account th,
+  .admin-users-table .admin-account td {
+    width: auto;
+    padding: 0;
+  }
+  .admin-account > th {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .admin-account > .admin-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .admin-account > .admin-access-cell {
     grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .admin-account > .admin-storage-cell {
+    grid-column: 1 / -1;
+    grid-row: 3;
   }
 }
 @media (max-width: 600px) {
@@ -118,11 +272,11 @@
     gap: 14px;
     flex-direction: column;
   }
-  .admin-account {
-    grid-template-columns: 1fr;
-    gap: 16px;
+  .admin-toolbar {
+    align-items: start;
   }
-  .admin-count {
-    font-size: 28px;
+  .admin-toolbar p {
+    max-width: 190px;
+    line-height: 1.6;
   }
 }

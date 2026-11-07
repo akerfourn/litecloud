@@ -1,57 +1,82 @@
-import { useEffect, useState } from 'preact/hooks';
-import { api, errorMessage, formString } from './api';
+import { useState } from 'preact/hooks';
 import { Icon } from './icons';
-import { quotaBytes } from './admin-quota';
+import { useAdminAccounts, type AdminAccount } from './admin-accounts';
+import { AdminAccountRow } from './admin-account-row';
+import { AdminQuotaDialog } from './admin-quota-dialog';
 import './admin.css';
 
-interface Account {
-  username: string;
-  quota: number;
-  enabled: boolean;
-  is_admin: boolean;
-  two_factor_enabled: boolean;
-}
-
 export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => void }) {
-  const [users, setUsers] = useState<Account[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    void api<Account[]>('/admin/users', { signal: controller.signal })
-      .then(setUsers)
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setError(errorMessage(error));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, []);
+  const { accounts, usage, loading, refreshing, error, refresh, updateQuota } = useAdminAccounts();
+  const [editing, setEditing] = useState<AdminAccount | null>(null);
+  const [message, setMessage] = useState('');
+
+  function edit(account: AdminAccount) {
+    setMessage('');
+    setEditing(account);
+  }
+  function close() {
+    setEditing(null);
+  }
   function saved(username: string, quota: number) {
-    setUsers((users) =>
-      users.map((user) => {
-        if (user.username === username) return { ...user, quota };
-        return user;
-      }),
-    );
+    updateQuota(username, quota);
+    setMessage(`Quota de ${username} enregistré.`);
     onQuotaChanged();
   }
+
   let content = <p role="status">Chargement des comptes…</p>;
-  if (!loading && error === '')
+  if (!loading && error === '') {
     content = (
-      <div className="admin-accounts">
-        {users.map((user) => (
-          <AccountRow key={user.username} account={user} onSaved={saved} />
-        ))}
+      <div className="card admin-accounts">
+        <table className="admin-users-table" aria-label="Utilisateurs du serveur">
+          <thead>
+            <tr>
+              <th scope="col">Compte</th>
+              <th scope="col">Accès</th>
+              <th scope="col">Stockage utilisé</th>
+              <th scope="col">
+                <span className="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {accounts.map((account) => (
+              <AdminAccountRow
+                key={account.username}
+                account={account}
+                usage={usage.get(account.username)}
+                onEdit={edit}
+              />
+            ))}
+          </tbody>
+        </table>
       </div>
     );
+  }
   if (error !== '')
     content = (
       <p className="error" role="alert">
         {error}
       </p>
     );
+  let feedback = null;
+  if (message !== '')
+    feedback = (
+      <p className="admin-saved" role="status">
+        {message}
+      </p>
+    );
+  let dialog = null;
+  if (editing !== null) {
+    dialog = (
+      <AdminQuotaDialog
+        account={editing}
+        usage={usage.get(editing.username)}
+        onClose={close}
+        onSaved={saved}
+      />
+    );
+  }
+
   return (
     <section className="admin-page">
       <div className="page-heading">
@@ -64,125 +89,25 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
           Accès protégé par 2FA
         </span>
       </div>
-      <div className="card admin-overview">
+      <div className="admin-toolbar">
         <div>
-          <h2>Les personnes de votre cloud</h2>
-          <p>Gérez l'espace disponible pour chaque compte.</p>
+          <h2>
+            Utilisateurs <span className="admin-count">{accounts.length}</span>
+          </h2>
+          <p className="muted">Les comptes et l'espace de votre cloud.</p>
         </div>
-        <span className="admin-count">
-          {users.length}
-          <small>comptes</small>
-        </span>
-      </div>
-      <p className="muted admin-explanation">
-        Les quotas sont exprimés en Gio. Une baisse de quota conserve les fichiers existants ; les
-        nouveaux envois sont limités par le quota disponible.
-      </p>
-      {content}
-    </section>
-  );
-}
-
-function AccountRow({
-  account,
-  onSaved,
-}: {
-  account: Account;
-  onSaved: (username: string, quota: number) => void;
-}) {
-  const [value, setValue] = useState(String(account.quota / 1024 ** 3));
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  function changed(event: Event) {
-    if (event.currentTarget instanceof HTMLInputElement) setValue(event.currentTarget.value);
-    setMessage('');
-    setError('');
-  }
-  function submit(event: SubmitEvent) {
-    void save(event);
-  }
-  async function save(event: SubmitEvent) {
-    event.preventDefault();
-    if (!(event.currentTarget instanceof HTMLFormElement)) return;
-    const quota = quotaBytes(formString(new FormData(event.currentTarget), 'quota'));
-    if (quota === null) {
-      setError('Indiquez un quota positif inférieur à 8 millions de Gio.');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    setMessage('');
-    try {
-      await api(`/admin/users/${encodeURIComponent(account.username)}/quota`, {
-        method: 'PATCH',
-        body: JSON.stringify({ quota }),
-      });
-      onSaved(account.username, quota);
-      setMessage('Quota enregistré.');
-    } catch (error: unknown) {
-      setError(errorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-  let role = 'Compte personnel';
-  if (account.is_admin) role = 'Administrateur';
-  if (account.is_admin && !account.two_factor_enabled) role = 'Admin à activer (2FA requis)';
-  let status = 'Désactivé';
-  if (account.enabled) status = 'Actif';
-  let mfa = '2FA non configuré';
-  if (account.two_factor_enabled) mfa = '2FA activé';
-  let feedback = null;
-  if (message !== '')
-    feedback = (
-      <p className="admin-saved" role="status">
-        {message}
-      </p>
-    );
-  if (error !== '')
-    feedback = (
-      <p className="error" role="alert">
-        {error}
-      </p>
-    );
-  return (
-    <article className="card admin-account">
-      <div className="admin-person">
-        <span className="avatar">{account.username.slice(0, 1).toUpperCase()}</span>
-        <div>
-          <h3>{account.username}</h3>
-          <p className="muted">{role}</p>
-        </div>
-      </div>
-      <div className="admin-badges">
-        <span className="admin-badge" data-active={account.enabled}>
-          {status}
-        </span>
-        <span className="admin-badge" data-active={account.two_factor_enabled}>
-          <Icon name="shield" />
-          {mfa}
-        </span>
-      </div>
-      <form onSubmit={submit} className="admin-quota">
-        <label>
-          Quota en Gio
-          <input
-            aria-label={`Quota de ${account.username} en Gio`}
-            name="quota"
-            type="number"
-            min="0.000000001"
-            step="any"
-            value={value}
-            onInput={changed}
-            required
-          />
-        </label>
-        <button className="primary" disabled={busy || quotaBytes(value) === account.quota}>
-          Enregistrer
+        <button onClick={refresh} disabled={refreshing}>
+          <Icon name="refresh" />
+          Actualiser
         </button>
-      </form>
+      </div>
       {feedback}
-    </article>
+      {content}
+      <p className="muted admin-explanation">
+        L'espace utilisé inclut la corbeille et les transferts en préparation. Une baisse de quota
+        conserve les fichiers existants.
+      </p>
+      {dialog}
+    </section>
   );
 }

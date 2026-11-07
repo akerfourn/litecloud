@@ -21,6 +21,7 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/auth/totp/confirm", post(mfa::confirm))
         .route("/v1/auth/totp/disable", post(mfa::disable))
         .route("/v1/admin/users", get(admin::users))
+        .route("/v1/admin/users/{username}/usage", get(admin::usage))
         .route(
             "/v1/admin/users/{username}/quota",
             axum::routing::patch(admin::quota),

@@ -1,6 +1,8 @@
 use crate::{
     auth,
+    database::read_user,
     error::{AppError, Result},
+    files,
     security::validate_username,
     state::AppState,
 };
@@ -78,6 +80,42 @@ pub async fn users(
 #[serde(deny_unknown_fields)]
 pub struct Quota {
     quota: u64,
+}
+
+#[derive(Serialize)]
+pub struct Usage {
+    used: u64,
+}
+
+pub async fn usage(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<Json<Usage>> {
+    let identity = auth::browser_identity(&state, &headers, false).await?;
+    validate_username(&username)?;
+    let checked = identity.clone();
+    let now = state.now();
+    let user = state
+        .db
+        .call(move |db| {
+            require_admin(db, &checked, now)?;
+            db.query_row(
+                "SELECT id, username, quota FROM users WHERE username = ?1",
+                [username],
+                read_user,
+            )
+            .optional()?
+            .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "Utilisateur introuvable."))
+        })
+        .await?;
+    let used = files::usage(&state, &user).await?;
+    let now = state.now();
+    state
+        .db
+        .call(move |db| require_admin(db, &identity, now))
+        .await?;
+    Ok(Json(Usage { used }))
 }
 
 pub async fn quota(

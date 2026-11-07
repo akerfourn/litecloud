@@ -291,6 +291,84 @@ async fn test_admin_should_require_the_role_active_totp_and_a_verified_browser_s
 }
 
 #[tokio::test]
+async fn test_admin_usage_should_require_mfa_and_include_disabled_accounts_and_all_quota_storage() {
+    let f = Fixture::new(100_000).await;
+    let mut alice = f.login("alice").await;
+    let bob = f.login("bob").await;
+    let path = "/api/v1/admin/users/bob/usage";
+    assert_eq!(
+        f.send("GET", path, "", &[], "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        f.send("GET", path, &bob, &[], "").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    promote(&f).await;
+    assert_eq!(
+        f.send("GET", path, &alice, &[], "").await.status(),
+        StatusCode::FORBIDDEN
+    );
+    enroll(&f, &mut alice).await;
+
+    let (user, _) = f
+        .state
+        .db
+        .user_by_name("bob".to_owned())
+        .await
+        .unwrap()
+        .unwrap();
+    let storage = f.state.storage.user(&user.id).unwrap();
+    storage.files.write("document", b"files").unwrap();
+    storage.trash.write("removed", b"old").unwrap();
+    storage.temporary.write("upload", b"up").unwrap();
+    storage.chunks.write("chunk", b"partial").unwrap();
+    f.state
+        .db
+        .call(|db| {
+            db.execute("UPDATE users SET enabled = 0 WHERE username = 'bob'", [])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let response = f.send("GET", path, &alice, &[], "").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(json_body(response).await["used"], 17);
+
+    let budget = f
+        .state
+        .filesystem
+        .clone()
+        .acquire_many_owned(8)
+        .await
+        .unwrap();
+    assert_eq!(
+        json_body(f.send("GET", path, &alice, &[], "").await).await["used"],
+        17,
+        "a cached result must not require another filesystem scan",
+    );
+    drop(budget);
+    storage.files.write("extra", b"new data").unwrap();
+    f.now.fetch_add(31, Ordering::SeqCst);
+    assert_eq!(
+        json_body(f.send("GET", path, &alice, &[], "").await).await["used"],
+        25
+    );
+
+    let token = f.token(&alice).await;
+    assert_eq!(
+        f.send("GET", path, &token, &[], "").await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        f.send("GET", "/api/v1/admin/users/absent/usage", &alice, &[], "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
 async fn test_totp_login_should_consume_codes_and_challenges_once_and_support_recovery() {
     let f = Fixture::new(100_000).await;
     let mut alice = f.login("alice").await;

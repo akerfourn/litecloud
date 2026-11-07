@@ -179,7 +179,7 @@ async fn register(
         .await
 }
 
-pub async fn usage(state: &AppState, user: &User) -> Result<u64> {
+fn cached_usage(state: &AppState, user: &User) -> Result<Option<u64>> {
     let now = state.now();
     if let Some((timestamp, used)) = state
         .usage_cache
@@ -189,16 +189,33 @@ pub async fn usage(state: &AppState, user: &User) -> Result<u64> {
         .copied()
         && now - timestamp < 30
     {
+        return Ok(Some(used));
+    }
+    Ok(None)
+}
+
+pub async fn usage(state: &AppState, user: &User) -> Result<u64> {
+    if let Some(used) = cached_usage(state, user)? {
+        return Ok(used);
+    }
+    let guard = Arc::new(state.usage_scan.clone().lock_owned().await);
+    if let Some(used) = cached_usage(state, user)? {
         return Ok(used);
     }
     let storage = state.storage.clone();
     let uid = user.id.clone();
-    let used = blocking(&state.filesystem, move || storage.user(&uid)?.usage()).await?;
+    let scan_guard = guard.clone();
+    let used = blocking(&state.filesystem, move || {
+        let _guard = scan_guard;
+        storage.user(&uid)?.usage()
+    })
+    .await?;
     let mut cache = state.usage_cache.lock().map_err(|_| AppError::internal())?;
     if cache.len() >= 1024 {
         cache.clear();
     }
-    cache.insert(user.id.clone(), (now, used));
+    cache.insert(user.id.clone(), (state.now(), used));
+    drop(guard);
     Ok(used)
 }
 

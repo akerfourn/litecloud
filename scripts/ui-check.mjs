@@ -19,8 +19,24 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'frontend', 'dist');
 const cache = join(root, '.cache');
 const output = join(cache, 'ui-check');
+const development = process.argv.includes('--dev');
 mkdirSync(output, { recursive: true });
-assert(existsSync(join(dist, 'index.html')), 'Build the frontend first: npm run build:web');
+if (!development)
+  assert(existsSync(join(dist, 'index.html')), 'Build the frontend first: npm run build:web');
+const nonce = 'litecloud-ui-fixture';
+let vite = null;
+if (development) {
+  const { createServer: createViteServer } = await import('vite');
+  const { default: preact } = await import('@preact/preset-vite');
+  vite = await createViteServer({
+    root: join(root, 'frontend'),
+    configFile: false,
+    plugins: [preact({ prefreshEnabled: false })],
+    html: { cspNonce: nonce },
+    server: { middlewareMode: true, hmr: false },
+    logLevel: 'error',
+  });
+}
 const candidates = [
   process.env.LITECLOUD_CHROME,
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -90,6 +106,10 @@ let loggedIn = true;
 let mfaEnabled = false;
 const assetRequests = [];
 const adminUpdates = [];
+const usageRequests = [];
+let activeUsageRequests = 0;
+let maximumUsageRequests = 0;
+let failUsage = false;
 const accounts = [
   {
     username: 'camille',
@@ -126,10 +146,13 @@ function sessionUser() {
 const csp =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
 const server = createServer(async (request, response) => {
-  response.setHeader('Content-Security-Policy', csp);
+  let policy = csp;
+  if (development) policy = csp.replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}'`);
+  response.setHeader('Content-Security-Policy', policy);
   response.setHeader('X-Content-Type-Options', 'nosniff');
   const url = new URL(request.url, 'http://127.0.0.1');
-  if (url.pathname.startsWith('/assets/')) assetRequests.push(url.pathname);
+  if (url.pathname.startsWith('/assets/') || (development && url.pathname.startsWith('/src/')))
+    assetRequests.push(url.pathname);
   function json(data, status = 200) {
     response.writeHead(status, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify(data));
@@ -173,10 +196,30 @@ const server = createServer(async (request, response) => {
     json(accounts, mfaEnabled ? 200 : 403);
     return;
   }
+  const usageUser = /^\/api\/v1\/admin\/users\/([^/]+)\/usage$/.exec(url.pathname)?.[1];
+  if (usageUser !== undefined) {
+    if (!mfaEnabled) {
+      json({ error: 'Accès refusé.' }, 403);
+      return;
+    }
+    usageRequests.push(usageUser);
+    activeUsageRequests += 1;
+    maximumUsageRequests = Math.max(maximumUsageRequests, activeUsageRequests);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    activeUsageRequests -= 1;
+    if (failUsage && usageUser === 'robin') json({ error: 'Stockage occupé.' }, 503);
+    else {
+      const used = { camille: 1628543210, alex: 429496729600, robin: 0 }[usageUser];
+      json({ used });
+    }
+    return;
+  }
   if (url.pathname === '/api/v1/admin/users/alex/quota' && request.method === 'PATCH') {
     let raw = '';
     for await (const chunk of request) raw += chunk;
-    adminUpdates.push(JSON.parse(raw));
+    const update = JSON.parse(raw);
+    adminUpdates.push(update);
+    accounts.find((account) => account.username === 'alex').quota = update.quota;
     response.writeHead(204);
     response.end();
     return;
@@ -272,6 +315,13 @@ const server = createServer(async (request, response) => {
     response.end(text);
     return;
   }
+  if (vite !== null) {
+    vite.middlewares(request, response, () => {
+      response.writeHead(404);
+      response.end();
+    });
+    return;
+  }
   try {
     let path = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
     if (url.pathname === '/' || url.pathname === '/admin') path = join(dist, 'index.html');
@@ -357,17 +407,24 @@ async function evaluate(expression) {
 async function ready(expression) {
   return until(() => evaluate(expression), expression);
 }
-async function screenshot(name) {
+async function screenshot(name, selector) {
   const metrics = await command('Page.getLayoutMetrics');
+  let clip = {
+    x: 0,
+    y: 0,
+    width: metrics.cssLayoutViewport.clientWidth,
+    height: metrics.cssContentSize.height,
+    scale: 1,
+  };
+  if (selector !== undefined) {
+    clip = await evaluate(`(() => {
+      const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return { x: rect.x + scrollX, y: rect.y + scrollY, width: rect.width, height: rect.height, scale: 1 };
+    })()`);
+  }
   const { data } = await command('Page.captureScreenshot', {
     captureBeyondViewport: true,
-    clip: {
-      x: 0,
-      y: 0,
-      width: metrics.cssLayoutViewport.clientWidth,
-      height: metrics.cssContentSize.height,
-      scale: 1,
-    },
+    clip,
   });
   writeFileSync(join(output, name), Buffer.from(data, 'base64'));
 }
@@ -647,7 +704,7 @@ try {
   await beginDrag('Notes déplacées.txt', rowTarget);
   await finishDrag(rowTarget);
   await ready(
-    "document.querySelector('.folder-tree-choice[aria-pressed=true]').title === 'Photos de famille'",
+    "document.querySelector('.folder-tree-choice[aria-pressed=true]')?.title === 'Photos de famille'",
   );
   await evaluate(
     "Array.from(document.querySelectorAll('.transfer-dialog button')).find(button => button.textContent.trim() === 'Annuler').click()",
@@ -790,18 +847,75 @@ try {
   );
   await ready("document.querySelectorAll('.admin-account').length === 3");
   assert.equal(await evaluate('location.pathname'), '/admin');
-  assert(assetRequests.some((path) => path.includes('admin-page') && path.endsWith('.js')));
+  assert(
+    assetRequests.some((path) => path.includes('admin-page') && /\.(js|tsx)(\?|$)/.test(path)),
+  );
   assert.equal(
     await evaluate('document.documentElement.scrollWidth <= innerWidth'),
     true,
     'Admin mobile layout must fit',
   );
   await screenshot('admin-mobile.png');
+  await ready("document.querySelectorAll('.admin-usage progress').length === 3");
+  assert.deepEqual(usageRequests, ['camille', 'alex', 'robin']);
+  assert.equal(maximumUsageRequests, 1, 'Usage must be requested sequentially');
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.admin-accounts input, .admin-accounts select, .admin-accounts textarea, .admin-accounts [contenteditable=true], .admin-accounts [role=slider]') === null",
+    ),
+    true,
+    'The user list must only show read-only usage bars and action buttons',
+  );
+  await screenshot('admin-mobile.png');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await ready(
+    "document.querySelectorAll('.admin-accounts progress').length === 3 && document.querySelector('dialog') === null",
+  );
+  await screenshot('admin-utilisation-lecture-seule.png', '.admin-page');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
   await evaluate(
-    `(() => { const form = Array.from(document.querySelectorAll('.admin-account')).find(row => row.textContent.includes('alex')).querySelector('form'); const input = form.querySelector('[name=quota]'); input.value = '25'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); })()`,
+    '(() => { const button = document.querySelector(\'[aria-label="Modifier le quota de alex"]\'); button.focus(); button.click(); })()',
+  );
+  await ready("document.querySelector('.admin-quota-dialog[open]') !== null");
+  assert.equal(await evaluate("document.querySelector('.admin-quota-dialog input').value"), '500');
+  await screenshot('admin-quota-mobile.png');
+  await command('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27,
+  });
+  await command('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27,
+  });
+  await ready("document.querySelector('.admin-quota-dialog') === null");
+  assert.deepEqual(adminUpdates, [], 'Cancelling must not modify the account');
+  assert.equal(
+    await evaluate("document.activeElement.getAttribute('aria-label')"),
+    'Modifier le quota de alex',
+  );
+  await evaluate('document.querySelector(\'[aria-label="Modifier le quota de alex"]\').click()');
+  await evaluate(
+    `(() => { const form = document.querySelector('.admin-quota-dialog form'); const input = form.querySelector('[name=quota]'); input.value = '25'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); })()`,
   );
   await ready("document.querySelector('.admin-saved') !== null");
   assert.deepEqual(adminUpdates, [{ quota: 26843545600 }]);
+  await ready(
+    "document.querySelector('.admin-quota-dialog') === null && document.querySelector('.admin-accounts').textContent.includes('Quota dépassé')",
+  );
   await command('Emulation.setDeviceMetricsOverride', {
     width: 1440,
     height: 1000,
@@ -809,6 +923,24 @@ try {
     mobile: false,
   });
   await screenshot('admin-desktop.png');
+  assert.equal(
+    await evaluate("document.querySelector('.admin-account').getBoundingClientRect().height < 105"),
+    true,
+    'Desktop accounts must stay compact',
+  );
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  failUsage = true;
+  await ready("!document.querySelector('.admin-toolbar button').disabled");
+  await evaluate("document.querySelector('.admin-toolbar button').click()");
+  await ready(
+    "document.querySelector('.admin-accounts')?.textContent.includes('Calcul indisponible') === true",
+  );
+  assert.equal(await evaluate("document.querySelectorAll('.admin-usage progress').length"), 2);
+  failUsage = false;
+  await ready("!document.querySelector('.admin-toolbar button').disabled");
+  await evaluate("document.querySelector('.admin-toolbar button').click()");
+  await ready("document.querySelectorAll('.admin-usage progress').length === 3");
+  assert.equal(maximumUsageRequests, 1);
   await command('Page.reload');
   await ready("document.querySelectorAll('.admin-account').length === 3");
   await evaluate(
@@ -872,6 +1004,7 @@ try {
   socket?.close();
   server.closeAllConnections();
   server.close();
+  await vite?.close();
   const resolved = realpathSync(profile);
   assert(
     resolved.startsWith(realpathSync(cache) + sep),

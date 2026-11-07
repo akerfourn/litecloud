@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api, formatSize } from './api';
+import { api } from './api';
 import { Icon } from './icons';
+import { StorageUsage } from './storage-usage';
 
 interface Quota {
   used: number;
@@ -36,16 +37,7 @@ export function QuotaMeter({ revision }: { revision: number }) {
   let content = <span className="storage-detail">Calcul de l'espace utilisé…</span>;
   if (quota !== null)
     content = (
-      <>
-        <progress
-          max={quota.quota}
-          value={Math.min(quota.used, quota.quota)}
-          aria-label="Espace de stockage utilisé"
-        />
-        <span className="storage-detail">
-          <strong>{formatSize(quota.used)}</strong> sur {formatSize(quota.quota)}
-        </span>
-      </>
+      <StorageUsage used={quota.used} quota={quota.quota} label="Espace de stockage utilisé" />
     );
   if (error)
     content = (

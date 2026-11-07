@@ -55,7 +55,7 @@ redémarre automatiquement un service précédemment actif :
 
 ```sh
 sudo systemctl start litecloud
-sudo apt install ./litecloud_0.6.0-1_amd64.deb
+sudo apt install ./litecloud_0.7.0-1_amd64.deb
 sudo systemctl status litecloud
 ```
 
@@ -143,15 +143,27 @@ ou réinitialiser seulement le mot de passe ne supprime pas le 2FA.
 ## Modifier les quotas
 
 La page **Administration** liste les comptes, leur état actif ou désactivé, leur
-rôle, leur protection 2FA et leur quota. Le quota est exprimé en Gio, modifiable
-compte par compte, sans redémarrer le serveur. Les fractions sont arrondies à
-l'octet le plus proche. L'interface borne les valeurs aux entiers représentables
-exactement par JavaScript.
+rôle, leur protection 2FA et leur occupation de stockage dans une liste
+compacte. Chaque ligne affiche une barre d'usage en lecture seule, avec le même
+composant que la barre personnelle du panneau latéral. Aucun champ éditable
+n'apparaît dans la liste. Le crayon ouvre une modale avec le quota actuel et
+l'espace utilisé. Le quota est exprimé en Gio, modifiable compte par compte,
+sans redémarrer le serveur. Les fractions sont arrondies à l'octet le plus
+proche. L'interface borne les valeurs aux entiers représentables exactement par
+JavaScript.
 
 Un quota abaissé sous l'espace utilisé conserve tous les fichiers. Les nouvelles
 opérations soumises au quota utilisent la nouvelle limite ; un transfert déjà
-engagé peut terminer avec celle qu'il avait obtenue. Cette page ne parcourt pas
-les fichiers pour calculer une occupation récursive.
+engagé peut terminer avec celle qu'il avait obtenue.
+
+Les barres d'utilisation sont chargées progressivement, un compte à la fois,
+avec une courte pause entre les demandes et sans actualisation périodique. Le
+bouton **Actualiser** relance une mesure. Le calcul est celui des quotas
+existants : fichiers, corbeille, fragments et temporaires, y compris pour les
+comptes désactivés. Il parcourt les métadonnées, sans lire le contenu des
+fichiers. Le cache de 30 secondes est partagé avec l'affichage personnel, et les
+calculs d'affichage sont sérialisés côté serveur. Un échec de mesure reste
+signalé comme indisponible ; il n'est pas présenté comme une occupation nulle.
 
 ## Secrets et sauvegardes
 
