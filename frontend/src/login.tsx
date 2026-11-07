@@ -1,12 +1,18 @@
 import { useState } from 'preact/hooks';
-import { errorMessage, formString, post, type User } from './api';
+import { errorMessage, formString, post, type User, type LoginChallenge } from './api';
 import { CloudScene } from './cloud-scene';
 import { Icon } from './icons';
+import { SecondFactorLogin } from './second-factor-login';
 
 export function Login({ onLogin }: { onLogin: (user: User) => void }) {
   const [busy, setBusy] = useState(false);
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
+  const [challenge, setChallenge] = useState<string | null>(null);
+  function back() {
+    setChallenge(null);
+    setError('');
+  }
   function submit(event: SubmitEvent) {
     void login(event);
   }
@@ -21,12 +27,13 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
     setBusy(true);
     setError('');
     try {
-      const user = await post<User>('/auth/login', {
+      const result = await post<User | LoginChallenge>('/auth/login', {
         username: formString(data, 'username'),
         password: formString(data, 'password'),
       });
       form.reset();
-      onLogin(user);
+      if ('two_factor_required' in result) setChallenge(result.challenge);
+      else onLogin(result);
     } catch (error: unknown) {
       setError(errorMessage(error));
     } finally {
@@ -56,6 +63,8 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
     );
   let label = 'Entrer dans mon cloud';
   if (busy) label = 'Connexion en cours…';
+  if (challenge !== null)
+    return <SecondFactorLogin challenge={challenge} onLogin={onLogin} onBack={back} />;
   return (
     <div className="login-layout">
       <section className="login-story">

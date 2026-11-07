@@ -94,6 +94,13 @@ sont conservés. Les anciennes sessions, jetons d'appareils et demandes de
 connexion sont **révoqués automatiquement** dans la copie restaurée. Il faut se
 reconnecter et autoriser à nouveau les clients Nextcloud.
 
+Depuis 0.6.0, la sauvegarde inclut aussi la clé privée `.mfa-key`, les rôles et
+les secrets TOTP chiffrés. La restauration vérifie que la clé peut déchiffrer
+les seconds facteurs actifs, puis supprime les connexions et configurations 2FA
+en attente. Les codes de secours non utilisés restent valides. Une copie
+manuelle de SQLite doit impérativement conserver la clé correspondante ; voir
+l'[administration et le 2FA](administration.md#secrets-et-sauvegardes).
+
 Avant le redémarrage, sélectionner explicitement le nouveau stockage avec
 `LITECLOUD_DATA_DIR`. Sous Linux, exécuter la restauration avec le compte du
 service pour conserver le bon propriétaire, puis adapter la configuration

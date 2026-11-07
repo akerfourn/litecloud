@@ -87,18 +87,98 @@ const folderRequests = [];
 const transfers = [];
 const uploads = [];
 let loggedIn = true;
+let mfaEnabled = false;
+const assetRequests = [];
+const adminUpdates = [];
+const accounts = [
+  {
+    username: 'camille',
+    quota: 10737418240,
+    enabled: true,
+    is_admin: true,
+    two_factor_enabled: true,
+  },
+  {
+    username: 'alex',
+    quota: 536870912000,
+    enabled: true,
+    is_admin: false,
+    two_factor_enabled: false,
+  },
+  {
+    username: 'robin',
+    quota: 53687091200,
+    enabled: false,
+    is_admin: false,
+    two_factor_enabled: true,
+  },
+];
+function sessionUser() {
+  return {
+    id: 'fixture',
+    username: 'camille',
+    quota: 10737418240,
+    is_admin: true,
+    two_factor_enabled: mfaEnabled,
+    can_admin: mfaEnabled,
+  };
+}
 const csp =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
 const server = createServer(async (request, response) => {
   response.setHeader('Content-Security-Policy', csp);
   response.setHeader('X-Content-Type-Options', 'nosniff');
   const url = new URL(request.url, 'http://127.0.0.1');
+  if (url.pathname.startsWith('/assets/')) assetRequests.push(url.pathname);
   function json(data, status = 200) {
     response.writeHead(status, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify(data));
   }
   if (url.pathname === '/api/v1/auth/me') {
-    json({ id: 'fixture', username: 'camille', quota: 10737418240 }, loggedIn ? 200 : 401);
+    json(sessionUser(), loggedIn ? 200 : 401);
+    return;
+  }
+  if (url.pathname === '/api/v1/auth/totp') {
+    json({ enabled: mfaEnabled, recovery_codes_remaining: mfaEnabled ? 10 : 0 });
+    return;
+  }
+  if (url.pathname === '/api/v1/auth/totp/setup') {
+    json({
+      secret: 'JBSWY3DPEHPK3PXP',
+      otpauth_url:
+        'otpauth://totp/LiteCloud:camille?secret=JBSWY3DPEHPK3PXP&issuer=LiteCloud&algorithm=SHA1&digits=6&period=30',
+    });
+    return;
+  }
+  if (url.pathname === '/api/v1/auth/totp/confirm') {
+    mfaEnabled = true;
+    json({
+      recovery_codes: Array.from(
+        { length: 10 },
+        (_, i) => '0000-0000-0000-0000-0000-' + String(i + 1).padStart(4, '0'),
+      ),
+    });
+    return;
+  }
+  if (url.pathname === '/api/v1/auth/login') {
+    json({ two_factor_required: true, challenge: 'ui-fixture-challenge' });
+    return;
+  }
+  if (url.pathname === '/api/v1/auth/login/totp') {
+    loggedIn = true;
+    json(sessionUser());
+    return;
+  }
+  if (url.pathname === '/api/v1/admin/users') {
+    json(accounts, mfaEnabled ? 200 : 403);
+    return;
+  }
+  if (url.pathname === '/api/v1/admin/users/alex/quota' && request.method === 'PATCH') {
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    adminUpdates.push(JSON.parse(raw));
+    response.writeHead(204);
+    response.end();
     return;
   }
   if (url.pathname === '/api/v1/quota') {
@@ -194,7 +274,7 @@ const server = createServer(async (request, response) => {
   }
   try {
     let path = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
-    if (url.pathname === '/') path = join(dist, 'index.html');
+    if (url.pathname === '/' || url.pathname === '/admin') path = join(dist, 'index.html');
     if (!path.startsWith(dist + sep)) {
       response.writeHead(404);
       response.end();
@@ -363,6 +443,16 @@ try {
   });
   await command('Page.navigate', { url: origin });
   await ready("document.querySelectorAll('tbody tr').length === 7");
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.main-navigation').textContent.includes('Administration')",
+    ),
+    false,
+  );
+  assert(
+    !assetRequests.some((path) => path.includes('admin-page')),
+    'Admin code must stay unloaded for a session without 2FA',
+  );
   await ready("document.querySelector('.storage-meter progress') !== null");
   await screenshot('files-list.png');
   await evaluate("document.querySelector('[role=combobox]').click()");
@@ -447,7 +537,7 @@ try {
   await screenshot('file-drop-target.png');
   await finishDrag(photoTarget);
   await ready(
-    "document.querySelector('.folder-tree-choice[aria-pressed=true]').title === 'Photos de famille'",
+    "document.querySelector('.folder-tree-choice[aria-pressed=true]')?.title === 'Photos de famille'",
   );
   await evaluate(
     "Array.from(document.querySelectorAll('.transfer-dialog button')).find(button => button.textContent.trim() === 'Annuler').click()",
@@ -663,6 +753,67 @@ try {
     [{ path: 'Depuis mon PC.txt', size: 14, condition: '*' }],
     'Dropping an external file must still upload it without overwriting an existing file',
   );
+  await evaluate('document.querySelector(\'[aria-label="Fermer les transferts"]\').click()');
+  await ready("document.querySelector('.upload-panel') === null");
+  await evaluate(
+    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Sécurité')).click()",
+  );
+  await ready("document.querySelector('.mfa-card form input[name=password]') !== null");
+  await evaluate(
+    `(() => { const form = document.querySelector('.mfa-card form'); form.querySelector('[name=password]').value = 'ui-fixture-password'; form.requestSubmit(); })()`,
+  );
+  await ready("document.querySelector('.mfa-setup canvas') !== null");
+  await ready(
+    "document.querySelector('canvas').getContext('2d').getImageData(0, 0, 224, 224).data.some((value, index) => index % 4 === 3 && value > 0)",
+  );
+  assert.equal(
+    await evaluate('document.documentElement.scrollWidth <= innerWidth'),
+    true,
+    'MFA setup must fit on mobile',
+  );
+  await screenshot('mfa-setup-mobile.png');
+  await evaluate(
+    `(() => { const form = document.querySelector('.mfa-setup form'); form.querySelector('[name=code]').value = '123456'; form.requestSubmit(); })()`,
+  );
+  await ready(
+    "document.querySelectorAll('.mfa-codes li').length === 10 && document.querySelector('.main-navigation').textContent.includes('Administration')",
+  );
+  assert(
+    !assetRequests.some((path) => path.includes('admin-page')),
+    'Granting admin access must not eagerly fetch its code',
+  );
+  await screenshot('mfa-recovery-mobile.png');
+  await evaluate("document.querySelector('.mfa-card .notice button').click()");
+  await ready("document.querySelector('.mfa-codes') === null");
+  await evaluate(
+    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Administration')).click()",
+  );
+  await ready("document.querySelectorAll('.admin-account').length === 3");
+  assert.equal(await evaluate('location.pathname'), '/admin');
+  assert(assetRequests.some((path) => path.includes('admin-page') && path.endsWith('.js')));
+  assert.equal(
+    await evaluate('document.documentElement.scrollWidth <= innerWidth'),
+    true,
+    'Admin mobile layout must fit',
+  );
+  await screenshot('admin-mobile.png');
+  await evaluate(
+    `(() => { const form = Array.from(document.querySelectorAll('.admin-account')).find(row => row.textContent.includes('alex')).querySelector('form'); const input = form.querySelector('[name=quota]'); input.value = '25'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); })()`,
+  );
+  await ready("document.querySelector('.admin-saved') !== null");
+  assert.deepEqual(adminUpdates, [{ quota: 26843545600 }]);
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await screenshot('admin-desktop.png');
+  await command('Page.reload');
+  await ready("document.querySelectorAll('.admin-account').length === 3");
+  await evaluate(
+    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mes fichiers')).click()",
+  );
   loggedIn = false;
   await command('Emulation.setDeviceMetricsOverride', {
     width: 1440,
@@ -685,6 +836,20 @@ try {
     'Mobile login must not overflow horizontally',
   );
   await screenshot('login-mobile.png');
+  await evaluate(
+    `(() => { const form = document.querySelector('.login-form form'); form.querySelector('[name=username]').value = 'camille'; form.querySelector('[name=password]').value = 'ui-fixture-password'; form.requestSubmit(); })()`,
+  );
+  await ready("document.querySelector('.mfa-login') !== null");
+  assert.equal(
+    await evaluate('document.documentElement.scrollWidth <= innerWidth'),
+    true,
+    'MFA login must fit on mobile',
+  );
+  await screenshot('mfa-login-mobile.png');
+  await evaluate(
+    `(() => { const form = document.querySelector('.mfa-login form'); form.querySelector('[name=code]').value = '123456'; form.requestSubmit(); })()`,
+  );
+  await ready("document.querySelector('.workspace') !== null");
   assert.deepEqual(exceptions, [], 'No unhandled JavaScript exception during UI checks');
   console.log(`UI checks passed. Fictional-data screenshots: ${output}`);
 } catch (error) {

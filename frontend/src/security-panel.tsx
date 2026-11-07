@@ -1,12 +1,26 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, errorMessage, formString, post, type AppToken } from './api';
+import { TotpPanel } from './totp-panel';
 
-export function SecurityPanel({ onPasswordChanged }: { onPasswordChanged: () => void }) {
+export function SecurityPanel({
+  isAdmin,
+  onSessionChanged,
+  onPasswordChanged,
+}: {
+  isAdmin: boolean;
+  onSessionChanged: () => Promise<void>;
+  onPasswordChanged: () => void;
+}) {
   const [tokens, setTokens] = useState<AppToken[]>([]);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [secret, setSecret] = useState('');
   const [error, setError] = useState('');
+  async function totpEnabled() {
+    setSecret('');
+    setRevision((value) => value + 1);
+    await onSessionChanged();
+  }
   useEffect(() => {
     const controller = new AbortController();
     void api<AppToken[]>('/auth/tokens', { signal: controller.signal })
@@ -109,6 +123,7 @@ export function SecurityPanel({ onPasswordChanged }: { onPasswordChanged: () => 
       </div>
       {errorContent}
       <div className="settings-grid">
+        <TotpPanel isAdmin={isAdmin} onEnabled={totpEnabled} onDisabled={onPasswordChanged} />
         <section className="card">
           <h2>Appareils connectés</h2>
           <p className="muted">

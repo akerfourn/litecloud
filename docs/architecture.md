@@ -45,6 +45,7 @@ continu.
 ```text
 data/
   litecloud.sqlite3           comptes, vérificateurs, sessions, appareils, index
+  .mfa-key                   clé privée de chiffrement des secrets TOTP
   .instance.lock             verrou exclusif du processus
   users/<identifiant-stable>/
     files/                   fichiers accessibles à cet utilisateur
@@ -233,6 +234,13 @@ des dossiers vides.
   de passe, les secrets et leurs empreintes, sans cryptographie maison.
 - `bcrypt` : vérification des empreintes Nextcloud `1|$2y$` lors d'une connexion
   après import ; aucun nouveau mot de passe n'utilise bcrypt.
+- `totp-rs` : codes TOTP et URI de configuration compatibles avec les
+  authentificateurs, sans implémentation locale de l'algorithme.
+- `chacha20poly1305` : chiffrement authentifié XChaCha20-Poly1305 des secrets
+  TOTP, adapté aux processeurs sans accélération AES. Clé privée séparée de
+  SQLite ; voir les [sauvegardes du second facteur](administration.md).
+- `qrcode` côté web : QR code dessiné localement sur canvas ; dépendance chargée
+  uniquement pendant la configuration du second facteur.
 - `roxmltree` : analyse XML bornée pour WebDAV, avec DTD désactivées.
 - `url`, `percent-encoding`, `base64`, `httpdate`, `mime_guess` : traitement
   explicite des formats nécessaires aux protocoles, sans parseur HTTP bricolé.

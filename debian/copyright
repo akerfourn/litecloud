@@ -4,3 +4,6 @@ This file does not grant a license to distribute the project.
 
 Third-party dependencies retain their respective licenses. Cargo.lock and
 package-lock.json identify the dependencies used to build this package.
+
+Notices for the new MFA dependencies are included in
+third-party-mfa-licenses.txt and in /usr/share/litecloud/web/licenses/.

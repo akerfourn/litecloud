@@ -7,6 +7,14 @@ export interface User {
   id: string;
   username: string;
   quota: number;
+  is_admin: boolean;
+  two_factor_enabled: boolean;
+  can_admin: boolean;
+}
+
+export interface LoginChallenge {
+  two_factor_required: true;
+  challenge: string;
 }
 
 export interface FileEntry {

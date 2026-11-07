@@ -19,7 +19,7 @@ défaut sous Windows. Il télécharge les images officielles Node/Rust et les
 dépendances verrouillées, compile le web, exécute les tests Rust sous Linux et
 vérifie l'installation, la connexion HTTP et la conservation des données lors
 d'une réinstallation, mise à jour et désinstallation avant d'exporter
-`target/packages/litecloud_0.5.2-1_amd64.deb`. Le contexte Docker contient une
+`target/packages/litecloud_0.6.0-1_amd64.deb`. Le contexte Docker contient une
 liste explicite de sources ; ni `data/`, ni `.env`, ni `.git`, ni les exports
 personnels ne sont envoyés au constructeur.
 
@@ -40,7 +40,7 @@ manuelle `litecloud-linux.tar.gz`, distincte du `.deb`.
 Sur le serveur Debian/Ubuntu compatible, après transfert du paquet :
 
 ```sh
-sudo apt install ./litecloud_0.5.2-1_amd64.deb
+sudo apt install ./litecloud_0.6.0-1_amd64.deb
 sudoedit /etc/litecloud/litecloud.env
 ```
 
@@ -181,6 +181,10 @@ Sources : [installation Caddy](https://caddyserver.com/docs/install) et
 
 ## Administration et sauvegardes
 
+L'[interface d'administration et le 2FA](administration.md) permettent de
+modifier les quotas sans arrêt du service. Le rôle administrateur reste réservé
+à la CLI et exige un second facteur validé pour accéder à cette interface.
+
 Arrêter le service avant d'administrer le stockage ; un verrou refuse un
 deuxième processus. Le wrapper exécute les commandes avec le compte système et
 la même configuration que le service :
@@ -230,7 +234,7 @@ Les versions du paquet sont déclarées dans `debian/changelog` ; incrémenter l
 version avant de distribuer une nouvelle construction. Même nom/version ne
 constituent pas une politique de mise à jour.
 
-La version `0.5.2-1` correspond à LiteCloud `0.5.2`, première révision Debian.
+La version `0.6.0-1` correspond à LiteCloud `0.6.0`, première révision Debian.
 La version applicative est alignée dans les manifestes Cargo et npm et leurs
 fichiers de verrouillage. Les révisions `-2`, `-3`, etc. servent aux corrections
 du paquet sans nouvelle version applicative. La construction vérifie que le
@@ -255,10 +259,12 @@ d'atteindre le redémarrage ; une erreur renvoyée par systemd fait échouer la
 configuration du paquet avec un message explicite. Contrôler ensuite le statut
 et les journaux pour vérifier le bon démarrage de l'application.
 
-La mise à jour, y compris depuis les anciens paquets, demande seulement :
+Pour 0.6.0, préserver la base avant migration en suivant la
+[procédure de sauvegarde des métadonnées](administration.md#mettre-à-jour-une-instance-existante).
+L'installation du paquet demande ensuite :
 
 ```sh
-sudo apt install ./litecloud_0.5.2-1_amd64.deb
+sudo apt install ./litecloud_0.6.0-1_amd64.deb
 ```
 
 Ne pas arrêter manuellement un service que l'on souhaite retrouver actif après

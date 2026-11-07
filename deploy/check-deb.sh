@@ -24,8 +24,11 @@ bash /check-service-lifecycle.sh "$package"
 bash /check-nextcloud-prepare.sh
 
 printf '%s\n' 'synthetic-package-password' | litecloud-admin users add fixture --password-stdin
+litecloud-admin users admin fixture
 litecloud-admin users list | grep -q fixture
 test -f /var/lib/litecloud/data/litecloud.sqlite3
+test "$(stat -c '%U:%G:%a' /var/lib/litecloud/data/.mfa-key)" = litecloud:litecloud:600
+test -f /usr/share/litecloud/web/licenses/qrcode.txt
 test ! -e /data
 test ! -e /root/data
 

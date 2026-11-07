@@ -20,6 +20,8 @@ use zeroize::Zeroizing;
 
 const ORIGIN: &str = "http://127.0.0.1:5173";
 const PASSWORD: &str = "fixture-password-1234";
+#[path = "http/mfa.rs"]
+mod mfa;
 struct Fixture {
     state: AppState,
     router: Router,

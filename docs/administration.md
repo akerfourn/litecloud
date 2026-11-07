@@ -1,0 +1,184 @@
+# Administration et double authentification
+
+Depuis la version 0.6.0, chaque compte peut activer un second facteur TOTP.
+L'administration web exige trois conditions vérifiées par le serveur : compte
+actif désigné administrateur en CLI, 2FA configuré et session web ayant validé
+ce second facteur. Un jeton d'application ne donne jamais accès à cette API.
+
+Le premier périmètre comprend la liste des comptes et la modification de leur
+quota. Les politiques globales, inscriptions et options de partage viendront
+dans une évolution ultérieure.
+
+## Mettre à jour une instance existante
+
+La première ouverture avec 0.6.0 migre SQLite au schéma 3. Les comptes existants
+restent sans rôle administrateur et sans 2FA jusqu'à leur configuration
+explicite. Les sessions existantes restent utilisables pour ces comptes.
+
+Préserver une sauvegarde récente des fichiers. Pour conserver aussi l'ancienne
+base avant cette migration, le script suivant sauvegarde **uniquement les
+métadonnées et la configuration** dans un nouveau dossier privé sous `/root`. Il
+ne recopie pas les fichiers utilisateur. Adapter le chemin source si
+`LITECLOUD_DATA_DIR` diffère du chemin du paquet.
+
+```sh
+sudo systemctl stop litecloud
+sudo python3 - <<'PY'
+import os
+import pathlib
+import shutil
+import sqlite3
+import tempfile
+
+os.umask(0o077)
+source = pathlib.Path('/var/lib/litecloud/data')
+database = source / 'litecloud.sqlite3'
+if not database.is_file():
+    raise SystemExit('Base absente : vérifier le chemin du stockage.')
+target = pathlib.Path(tempfile.mkdtemp(prefix='litecloud-pre-0.6-', dir='/root'))
+with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as original:
+    with sqlite3.connect(target / 'litecloud.sqlite3') as saved:
+        original.backup(saved)
+        if saved.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+            raise SystemExit('Échec du contrôle de la base sauvegardée.')
+key = source / '.mfa-key'
+if key.exists():
+    shutil.copyfile(key, target / '.mfa-key')
+shutil.copyfile('/etc/litecloud/litecloud.env', target / 'litecloud.env')
+print('Sauvegarde des métadonnées :', target)
+PY
+```
+
+En cas d'erreur, résoudre celle-ci avant de poursuivre. Une fois la sauvegarde
+réussie, redémarrer le service puis installer le paquet ; l'installateur
+redémarre automatiquement un service précédemment actif :
+
+```sh
+sudo systemctl start litecloud
+sudo apt install ./litecloud_0.6.0-1_amd64.deb
+sudo systemctl status litecloud
+```
+
+Un ancien binaire 0.5.x ne peut pas ouvrir le schéma 3. Un retour nécessite une
+base compatible et des fichiers cohérents avec cette base : la copie des
+métadonnées seule ne permet pas d'annuler les modifications de fichiers faites
+depuis. Voir aussi le [déploiement du paquet](deployment.md).
+
+## Désigner un administrateur
+
+Utiliser le compte de connexion existant, ici `alice`. Les commandes CLI exigent
+l'arrêt du service pour prendre le verrou exclusif du stockage :
+
+```sh
+sudo systemctl stop litecloud
+sudo litecloud-admin users admin alice
+sudo systemctl start litecloud
+```
+
+Cette commande révoque les sessions web du compte. Se reconnecter, ouvrir
+**Sécurité**, puis configurer le second facteur. Le menu **Administration**
+apparaît après validation. L'adresse `/admin` peut ensuite être ouverte
+directement et rechargée. Son JavaScript et sa feuille de style sont chargés à
+la demande, sans requête à l'API d'administration dans l'usage courant.
+
+Le rôle ne peut être modifié par aucune API web. Pour le retirer :
+
+```sh
+sudo systemctl stop litecloud
+sudo litecloud-admin users admin alice --remove
+sudo systemctl start litecloud
+```
+
+`sudo litecloud-admin users list`, service arrêté, affiche aussi le rôle et
+l'état de configuration du 2FA. Retirer le rôle conserve le second facteur.
+
+## Configurer volontairement le 2FA
+
+1. Dans **Sécurité**, saisir son mot de passe actuel et choisir **Configurer le
+   2FA**.
+2. Scanner le QR code avec une application compatible TOTP, ou saisir la clé
+   manuelle : 6 chiffres, période de 30 secondes. Le QR code est généré dans le
+   navigateur, sans service tiers.
+3. Saisir un code fourni par l'application. Le second facteur n'est activé
+   qu'après ce contrôle. La configuration expire après 10 minutes ; cinq
+   confirmations incorrectes imposent de recommencer avec le mot de passe.
+4. Conserver les dix codes de secours dans un gestionnaire de mots de passe ou
+   sur papier. Ils ne sont affichés qu'une fois et chacun ne fonctionne qu'une
+   fois. Ils remplacent le code TOTP, jamais le mot de passe.
+
+L'activation remplace le cookie courant, déconnecte les autres sessions et
+révoque les jetons d'application. Reconnecter ensuite les applications Nextcloud
+ou recréer les mots de passe d'application nécessaires. Les autorisations de
+nouveaux appareils passent par la connexion web complète, second facteur inclus.
+
+Une connexion web demande désormais le mot de passe puis le code TOTP, avec
+l'option d'utiliser un code de secours. La demande expire après cinq minutes. Un
+code TOTP déjà accepté ne peut pas être rejoué : attendre le code suivant. Après
+cinq codes incorrects, un blocage de cinq minutes s'applique au compte, même en
+recommençant la connexion avec le mot de passe. Garder les horloges du serveur
+et du téléphone à l'heure ; la tolérance est d'une période de chaque côté. En
+production, conserver l'origine HTTPS exacte dans la configuration.
+
+La désactivation depuis **Sécurité** exige le mot de passe et un code TOTP
+nouveau ou un code de secours. Elle déconnecte toutes les sessions et révoque
+les jetons d'application. Le rôle administrateur reste enregistré, mais son
+accès web disparaît jusqu'à une nouvelle activation du 2FA.
+
+## Perte du téléphone et des codes de secours
+
+Un accès système autorisé au serveur permet de réinitialiser le second facteur :
+
+```sh
+sudo systemctl stop litecloud
+sudo litecloud-admin users reset-totp alice
+sudo systemctl start litecloud
+```
+
+Cette commande supprime le second facteur, les codes de secours et tous les
+accès du compte. Le mot de passe et les fichiers sont conservés. Se reconnecter
+avec le mot de passe puis configurer un nouvel authentificateur. Un compte
+administrateur réinitialisé n'a pas accès à l'administration avant cela. Changer
+ou réinitialiser seulement le mot de passe ne supprime pas le 2FA.
+
+## Modifier les quotas
+
+La page **Administration** liste les comptes, leur état actif ou désactivé, leur
+rôle, leur protection 2FA et leur quota. Le quota est exprimé en Gio, modifiable
+compte par compte, sans redémarrer le serveur. Les fractions sont arrondies à
+l'octet le plus proche. L'interface borne les valeurs aux entiers représentables
+exactement par JavaScript.
+
+Un quota abaissé sous l'espace utilisé conserve tous les fichiers. Les nouvelles
+opérations soumises au quota utilisent la nouvelle limite ; un transfert déjà
+engagé peut terminer avec celle qu'il avait obtenue. Cette page ne parcourt pas
+les fichiers pour calculer une occupation récursive.
+
+## Secrets et sauvegardes
+
+Les secrets TOTP sont chiffrés par XChaCha20-Poly1305 dans SQLite, avec une clé
+aléatoire de 32 octets dans `LITECLOUD_DATA_DIR/.mfa-key`. Le fichier doit
+rester privé : mode 600 sous Linux, compte système `litecloud`. Les codes de
+secours sont stockés seulement sous forme d'empreintes, liées au compte.
+
+**Conserver SQLite et sa clé `.mfa-key` ensemble dans les sauvegardes privées.**
+Cette protection ne remplace pas le chiffrement du disque ou des sauvegardes.
+Une clé perdue n'est jamais régénérée silencieusement en présence de secrets
+chiffrés. Une clé différente ne permet pas de retrouver les secrets existants.
+Ne jamais publier son contenu, le QR code ou les codes de secours.
+
+Les [sauvegardes natives](backups.md) incluent la clé. Une restauration vérifie
+qu'elle déchiffre les secrets actifs, conserve les rôles et les seconds
+facteurs, et révoque les anciens accès et configurations en attente. Un export
+d'identités seul ne contient ni ces secrets ni les rôles : une reconstruction
+depuis les seuls fichiers ne restaure pas de privilèges administrateur.
+
+Les dépendances ajoutées évitent de réimplémenter les primitives : `totp-rs`
+pour TOTP et les URI `otpauth`, RustCrypto `chacha20poly1305` pour le
+chiffrement authentifié, `qrcode` pour le dessin local du QR code, chargé
+uniquement pendant la configuration. Leurs versions sont verrouillées et les
+fonctions de mise à zéro des secrets Rust sont activées.
+
+Références : [TOTP, RFC 6238](https://www.rfc-editor.org/rfc/rfc6238),
+[recommandations MFA OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html),
+[totp-rs](https://docs.rs/totp-rs/6.0.0/totp_rs/),
+[RustCrypto](https://docs.rs/chacha20poly1305/0.11.0/chacha20poly1305/).

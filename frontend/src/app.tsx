@@ -1,9 +1,9 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState, useErrorBoundary } from 'preact/hooks';
+import { lazy, Suspense } from 'preact/compat';
 import { api, errorMessage, HttpError, post, type User } from './api';
 import { FileBrowser } from './file-browser';
 import { Login } from './login';
-import { SecurityPanel } from './security-panel';
 import { Trash } from './trash';
 import { Approval } from './approval';
 import { useUploads } from './uploads';
@@ -11,6 +11,11 @@ import { useTheme } from './preferences';
 import { Brand } from './icons';
 import { ThemeButton, Workspace, type WorkspaceView } from './workspace';
 import { TransferPanel } from './transfer-panel';
+
+const AdminPage = lazy(() => import('./admin-page'));
+const SecurityPanel = lazy(() =>
+  import('./security-panel').then((module) => ({ default: module.SecurityPanel })),
+);
 
 interface ThemeProps {
   dark: boolean;
@@ -35,10 +40,32 @@ function PublicShell({ children, dark, onTheme }: ThemeProps & { children: Compo
 function Home({
   user,
   onSignedOut,
+  onUserChanged,
   dark,
   onTheme,
-}: ThemeProps & { user: User; onSignedOut: () => void }) {
-  const [view, setView] = useState<WorkspaceView>('files');
+}: ThemeProps & { user: User; onSignedOut: () => void; onUserChanged: (user: User) => void }) {
+  const [view, setView] = useState<WorkspaceView>(() => {
+    if (location.pathname === '/admin' && user.can_admin) return 'admin';
+    return 'files';
+  });
+  useEffect(() => {
+    function navigateBack() {
+      if (location.pathname === '/admin' && user.can_admin) setView('admin');
+      else setView('files');
+    }
+    window.addEventListener('popstate', navigateBack);
+    return () => window.removeEventListener('popstate', navigateBack);
+  }, [user.can_admin]);
+  function navigate(next: WorkspaceView) {
+    if (next === 'admin' && !user.can_admin) return;
+    let path = '/';
+    if (next === 'admin') path = '/admin';
+    if (location.pathname !== path) history.pushState(null, '', path);
+    setView(next);
+  }
+  async function refreshUser() {
+    onUserChanged(await api<User>('/auth/me'));
+  }
   const [directory, setDirectory] = useState('');
   const [revision, setRevision] = useState(0);
   const [quotaRevision, setQuotaRevision] = useState(0);
@@ -73,7 +100,22 @@ function Home({
     />
   );
   if (view === 'trash') content = <Trash onChanged={changed} />;
-  if (view === 'security') content = <SecurityPanel onPasswordChanged={onSignedOut} />;
+  if (view === 'security')
+    content = (
+      <Suspense fallback={<p role="status">Chargement de la sécurité…</p>}>
+        <SecurityPanel
+          isAdmin={user.is_admin}
+          onSessionChanged={refreshUser}
+          onPasswordChanged={onSignedOut}
+        />
+      </Suspense>
+    );
+  if (view === 'admin' && user.can_admin)
+    content = (
+      <Suspense fallback={<p role="status">Chargement de l'administration…</p>}>
+        <AdminPage onQuotaChanged={changed} />
+      </Suspense>
+    );
   let errorContent = null;
   if (error !== '')
     errorContent = (
@@ -88,7 +130,7 @@ function Home({
       revision={quotaRevision}
       dark={dark}
       onTheme={onTheme}
-      onView={setView}
+      onView={navigate}
       onLogout={signOut}
     >
       {errorContent}
@@ -152,7 +194,15 @@ function Application({ dark, onTheme }: ThemeProps) {
   else if (user !== null && flow !== null)
     content = <Approval flow={flow} username={user.username} onCancel={dismissFlow} />;
   else if (user !== null)
-    return <Home user={user} onSignedOut={signedOut} dark={dark} onTheme={onTheme} />;
+    return (
+      <Home
+        user={user}
+        onSignedOut={signedOut}
+        onUserChanged={setUser}
+        dark={dark}
+        onTheme={onTheme}
+      />
+    );
   let errorContent = null;
   if (error !== '')
     errorContent = (

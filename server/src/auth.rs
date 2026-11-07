@@ -34,7 +34,7 @@ pub fn cookie_name(state: &AppState) -> &'static str {
     }
 }
 
-fn session_cookie(state: &AppState, token: &str, max_age: u64) -> HeaderValue {
+pub(crate) fn session_cookie(state: &AppState, token: &str, max_age: u64) -> HeaderValue {
     let mut value = format!(
         "{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}",
         cookie_name(state)
@@ -163,7 +163,7 @@ pub async fn login(
     let hash = digest(&token);
     let id = user.id.clone();
     let now = state.now();
-    state
+    let requires_mfa = state
         .db
         .call(move |db| {
             let transaction = db.transaction()?;
@@ -182,6 +182,16 @@ pub async fn login(
                     params![replacement, id],
                 )?;
             }
+            let has_totp: bool = transaction.query_row(
+                "SELECT EXISTS(SELECT 1 FROM totp_credentials WHERE user_id = ?1)",
+                [&id],
+                |row| row.get(0),
+            )?;
+            if has_totp {
+                crate::mfa::challenge(&transaction, &id, &hash, now)?;
+                transaction.commit()?;
+                return Ok(true);
+            }
             transaction.execute("DELETE FROM sessions WHERE expires_at <= ?1", [now])?;
             transaction.execute(
                 "DELETE FROM sessions WHERE user_id = ?1 AND token_hash NOT IN
@@ -194,18 +204,73 @@ pub async fn login(
                 params![hash, id, now + 86400],
             )?;
             transaction.commit()?;
-            Ok(())
+            Ok(false)
         })
         .await?;
-    let mut response = Json(user).into_response();
+    if requires_mfa {
+        return Ok(
+            Json(serde_json::json!({"two_factor_required": true, "challenge": &**token}))
+                .into_response(),
+        );
+    }
+    session_response(&state, user, &token).await
+}
+
+pub(crate) async fn session_response(
+    state: &AppState,
+    user: User,
+    token: &str,
+) -> Result<Response> {
+    let identity = Identity {
+        user,
+        session: Some(digest(token)),
+        app_token: None,
+    };
+    let mut response = Json(session_user(state, &identity).await?).into_response();
     response
         .headers_mut()
-        .insert("set-cookie", session_cookie(&state, &token, 86400));
+        .insert("set-cookie", session_cookie(state, token, 86400));
     Ok(response)
 }
 
-pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<User>> {
-    Ok(Json(browser_identity(&state, &headers, false).await?.user))
+#[derive(Serialize)]
+pub struct SessionUser {
+    #[serde(flatten)]
+    user: User,
+    is_admin: bool,
+    two_factor_enabled: bool,
+    can_admin: bool,
+}
+
+pub async fn session_user(state: &AppState, identity: &Identity) -> Result<SessionUser> {
+    let identity = identity.clone();
+    state
+        .db
+        .call(move |db| {
+            let (is_admin, enabled, verified): (bool, bool, bool) = db
+                .query_row(
+                    "SELECT u.is_admin,
+                     EXISTS(SELECT 1 FROM totp_credentials WHERE user_id = u.id), s.mfa_verified
+                     FROM users u JOIN sessions s ON s.user_id = u.id
+                     WHERE u.id = ?1 AND s.token_hash = ?2",
+                    params![identity.user.id, identity.session],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?
+                .ok_or_else(AppError::unauthorized)?;
+            Ok(SessionUser {
+                user: identity.user,
+                is_admin,
+                two_factor_enabled: enabled,
+                can_admin: is_admin && enabled && verified,
+            })
+        })
+        .await
+}
+
+pub async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<SessionUser>> {
+    let identity = browser_identity(&state, &headers, false).await?;
+    Ok(Json(session_user(&state, &identity).await?))
 }
 
 pub async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Response> {
@@ -288,13 +353,20 @@ pub async fn replace_password(
             if count != 1 {
                 return Err(AppError::unauthorized());
             }
-            transaction.execute("DELETE FROM sessions WHERE user_id = ?1", [&id])?;
-            transaction.execute("DELETE FROM app_tokens WHERE user_id = ?1", [&id])?;
-            transaction.execute("DELETE FROM login_flows WHERE user_id = ?1", [&id])?;
+            revoke_user_access(&transaction, &id)?;
             transaction.commit()?;
             Ok(())
         })
         .await
+}
+
+pub(crate) fn revoke_user_access(db: &rusqlite::Connection, id: &str) -> Result<()> {
+    db.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
+    db.execute("DELETE FROM app_tokens WHERE user_id = ?1", [id])?;
+    db.execute("DELETE FROM login_flows WHERE user_id = ?1", [id])?;
+    db.execute("DELETE FROM login_challenges WHERE user_id = ?1", [id])?;
+    db.execute("DELETE FROM totp_setups WHERE user_id = ?1", [id])?;
+    Ok(())
 }
 
 #[derive(Serialize)]

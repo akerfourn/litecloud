@@ -3,7 +3,7 @@ import type { User } from './api';
 import { Brand, Icon } from './icons';
 import { QuotaMeter } from './quota-meter';
 
-export type WorkspaceView = 'files' | 'trash' | 'security';
+export type WorkspaceView = 'files' | 'trash' | 'security' | 'admin';
 interface WorkspaceProps {
   user: User;
   view: WorkspaceView;
@@ -53,6 +53,18 @@ export function Workspace({
   function security() {
     onView('security');
   }
+  function admin() {
+    onView('admin');
+  }
+  let adminLink = null;
+  if (user.can_admin)
+    adminLink = (
+      <button onClick={admin} aria-pressed={view === 'admin'}>
+        <Icon name="shield" />
+        Administration
+        <Icon name="chevron" className="nav-arrow" />
+      </button>
+    );
   const initial = user.username.slice(0, 1).toLocaleUpperCase('fr-FR');
   return (
     <div className="workspace">
@@ -61,7 +73,11 @@ export function Workspace({
           <Brand />
         </a>
         <p className="nav-label">VOTRE QUOTIDIEN, RANGÉ.</p>
-        <nav className="main-navigation" aria-label="Navigation principale">
+        <nav
+          className="main-navigation"
+          aria-label="Navigation principale"
+          data-admin={user.can_admin}
+        >
           <button onClick={files} aria-pressed={view === 'files'}>
             <Icon name="files" />
             Mes fichiers
@@ -77,6 +93,7 @@ export function Workspace({
             Sécurité
             <Icon name="chevron" className="nav-arrow" />
           </button>
+          {adminLink}
         </nav>
         <div className="sidebar-bottom">
           <QuotaMeter revision={revision} />

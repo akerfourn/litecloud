@@ -1,10 +1,12 @@
 {
   "dependencies": {
-    "preact": "11.1.1"
+    "preact": "11.1.1",
+    "qrcode": "1.5.4"
   },
   "devDependencies": {
     "@preact/preset-vite": "2.10.6",
     "@types/node": "24.19.2",
+    "@types/qrcode": "1.5.6",
     "typescript": "6.0.3",
     "vite": "8.3.5",
     "vitest": "5.1.0"
@@ -18,5 +20,5 @@
     "typecheck": "tsc --noEmit"
   },
   "type": "module",
-  "version": "0.5.2"
+  "version": "0.6.0"
 }

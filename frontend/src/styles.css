@@ -37,6 +37,70 @@
 * {
   box-sizing: border-box;
 }
+.mfa-login {
+  max-width: 460px;
+  margin: 64px auto;
+  padding: 32px;
+}
+.mfa-login h1 {
+  font-size: 28px;
+}
+.mfa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+.mfa-card details {
+  margin: 18px 0;
+}
+.mfa-card summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+.mfa-card details form {
+  margin-top: 16px;
+}
+.mfa-setup canvas {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 20px auto;
+  border-radius: 12px;
+}
+.mfa-secret {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 12px;
+  margin-top: 12px;
+  background: var(--bg);
+  border-radius: 8px;
+  font-size: 12px;
+}
+.mfa-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  padding: 0;
+  gap: 10px;
+  list-style: none;
+}
+.mfa-codes code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.mfa-active {
+  color: var(--green-ink);
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .main-navigation[data-admin='true'] {
+    flex-wrap: wrap;
+  }
+  .main-navigation[data-admin='true'] button {
+    flex: 1 1 calc(50% - 8px);
+  }
+}
 body {
   margin: 0;
   min-width: 360px;

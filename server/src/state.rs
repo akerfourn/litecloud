@@ -20,6 +20,7 @@ use crate::{
 
 #[derive(Clone)]
 pub struct AppState {
+    pub mfa_key: Arc<crate::mfa::crypto::Key>,
     pub config: Arc<Config>,
     pub db: Database,
     pub storage: Storage,
@@ -87,8 +88,11 @@ impl AppState {
         })?;
         let storage = Storage::open(&config.data_dir)?;
         let db = Database::open(&config.data_dir.join("litecloud.sqlite3"))?;
+        let mfa_key =
+            crate::mfa::crypto::Key::load(&config.data_dir, &secrets, db.has_encrypted_mfa()?)?;
         let dummy_hash = hash_password("dummy-password-never-accepted", &(secrets.random)()?)?;
         Ok(Self {
+            mfa_key: Arc::new(mfa_key),
             config: Arc::new(config),
             db,
             storage,

@@ -50,6 +50,54 @@ async fn test_backup_should_preserve_unix_filenames_through_verify_and_restore()
 }
 
 #[tokio::test]
+async fn test_backup_should_restore_mfa_key_and_admin_but_revoke_pending_authentication() {
+    let (directory, state, user) = crate::test_support::instance().await;
+    let source = state.config.data_dir.clone();
+    let secrets = state.secrets.clone();
+    let raw = [23; 32];
+    let encrypted = state.mfa_key.encrypt(&user.id, &raw, &secrets).unwrap();
+    let stored = encrypted.clone();
+    let id = user.id.clone();
+    state.db.call(move |db| {
+        db.execute("UPDATE users SET is_admin = 1 WHERE id = ?1", [&id])?;
+        db.execute("INSERT INTO totp_credentials(user_id, secret) VALUES (?1, ?2)", rusqlite::params![id, stored])?;
+        db.execute("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ('pending-session', ?1, 2000000000)", [&id])?;
+        db.execute("INSERT INTO login_challenges(token_hash, user_id, expires_at) VALUES ('pending-mfa', ?1, 2000000000)", [&id])?;
+        db.execute("INSERT INTO totp_setups(user_id, session_hash, secret, expires_at) VALUES (?1, 'pending-session', 'fixture', 2000000000)", [&id])?;
+        Ok(())
+    }).await.unwrap();
+    drop(state);
+    let snapshot = directory.path().join("mfa-snapshot");
+    let destination = directory.path().join("mfa-restored");
+    create(&source, &snapshot).unwrap();
+    restore(&snapshot, &destination).unwrap();
+    let restored =
+        crate::AppState::open_with(crate::test_support::config(destination), secrets).unwrap();
+    assert_eq!(
+        *restored.mfa_key.decrypt(&user.id, &encrypted).unwrap(),
+        raw
+    );
+    let values: (i64, i64) = restored.db.call(|db| Ok(db.query_row(
+        "SELECT is_admin, (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM login_challenges) + (SELECT COUNT(*) FROM totp_setups) FROM users",
+        [], |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)).await.unwrap();
+    assert_eq!(values, (1, 0));
+    drop(restored);
+    std::fs::remove_file(source.join(".mfa-key")).unwrap();
+    let incomplete = directory.path().join("mfa-incomplete");
+    let rejected = directory.path().join("mfa-rejected");
+    create(&source, &incomplete).unwrap();
+    assert!(
+        restore(&incomplete, &rejected).is_err(),
+        "MFA restore needs the matching encryption key"
+    );
+    assert!(
+        !rejected.exists(),
+        "an incomplete restore must not be published"
+    );
+}
+
+#[tokio::test]
 async fn test_backup_should_restore_bytes_dates_users_and_wal_then_revoke_restored_accesses() {
     let (directory, state, user) = instance().await;
     let source = state.config.data_dir.clone();

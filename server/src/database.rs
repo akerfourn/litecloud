@@ -32,6 +32,15 @@ pub fn read_user(row: &rusqlite::Row<'_>) -> rusqlite::Result<User> {
 }
 
 impl Database {
+    pub fn has_encrypted_mfa(&self) -> Result<bool> {
+        let db = self.connection.lock().map_err(|_| AppError::internal())?;
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM totp_credentials) OR EXISTS(SELECT 1 FROM totp_setups)",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         let connection = open_connection(path)?;
         Ok(Self {
@@ -94,7 +103,9 @@ impl Database {
                 db.query_row(
                     "SELECT u.id, u.username, u.quota FROM users u
                      JOIN sessions s ON s.user_id = u.id
-                     WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.enabled = 1",
+                     WHERE s.token_hash = ?1 AND s.expires_at > ?2 AND u.enabled = 1
+                       AND (s.mfa_verified = 1 OR NOT EXISTS
+                         (SELECT 1 FROM totp_credentials WHERE user_id = u.id))",
                     params![hash, now],
                     read_user,
                 )
@@ -131,7 +142,7 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
         transaction.commit()?;
-    } else if version > 2 {
+    } else if version > 3 {
         return Err(AppError::bad_request(
             "Version de base SQLite non prise en charge.",
         ));
@@ -139,6 +150,11 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
     if version < 2 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/002_client_name.sql"))?;
+        transaction.commit()?;
+    }
+    if version < 3 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(include_str!("../migrations/003_mfa_admin.sql"))?;
         transaction.commit()?;
     }
     Ok(connection)

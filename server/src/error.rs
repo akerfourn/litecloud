@@ -11,11 +11,21 @@ pub type Result<T> = std::result::Result<T, AppError>;
 pub struct AppError {
     pub status: StatusCode,
     pub message: &'static str,
+    retry_after_seconds: Option<u64>,
 }
 
 impl AppError {
     pub fn new(status: StatusCode, message: &'static str) -> Self {
-        Self { status, message }
+        Self {
+            status,
+            message,
+            retry_after_seconds: None,
+        }
+    }
+
+    pub fn retry_after(mut self, seconds: u64) -> Self {
+        self.retry_after_seconds = Some(seconds);
+        self
     }
 
     pub fn bad_request(message: &'static str) -> Self {
@@ -62,9 +72,11 @@ impl IntoResponse for AppError {
             self.status,
             StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
         ) {
-            response
-                .headers_mut()
-                .insert("retry-after", "2".parse().expect("constant header"));
+            let seconds = self.retry_after_seconds.unwrap_or(2);
+            response.headers_mut().insert(
+                "retry-after",
+                seconds.to_string().parse().expect("numeric header"),
+            );
         }
         response
     }

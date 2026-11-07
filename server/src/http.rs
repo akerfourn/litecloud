@@ -7,14 +7,24 @@ use axum::{
     routing::{any, delete, get, post},
 };
 use serde::Serialize;
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
-use crate::{auth, dav, error::AppError, native, ocs, state::AppState};
+use crate::{admin, auth, dav, error::AppError, mfa, native, ocs, state::AppState};
 
 pub fn app(state: AppState) -> Router {
     let api = Router::new()
         .route("/v1/server", get(server_info))
         .route("/v1/auth/login", post(auth::login))
+        .route("/v1/auth/login/totp", post(mfa::complete))
+        .route("/v1/auth/totp", get(mfa::status))
+        .route("/v1/auth/totp/setup", post(mfa::begin).delete(mfa::cancel))
+        .route("/v1/auth/totp/confirm", post(mfa::confirm))
+        .route("/v1/auth/totp/disable", post(mfa::disable))
+        .route("/v1/admin/users", get(admin::users))
+        .route(
+            "/v1/admin/users/{username}/quota",
+            axum::routing::patch(admin::quota),
+        )
         .route("/v1/auth/me", get(auth::me))
         .route("/v1/auth/logout", post(auth::logout))
         .route("/v1/auth/password", post(auth::change_password))
@@ -54,6 +64,7 @@ pub fn app(state: AppState) -> Router {
         )
         .nest("/api", api);
     if let Some(path) = &state.config.web_dir {
+        router = router.route_service("/admin", ServeFile::new(path.join("index.html")));
         router = router.fallback_service(ServeDir::new(path));
     } else {
         router = router.fallback(not_found);

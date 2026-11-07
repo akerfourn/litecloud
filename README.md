@@ -14,6 +14,9 @@ l'ensemble de ses fonctionnalités.
 
 - Comptes locaux créés par l'administrateur en ligne de commande, mots de passe
   Argon2id, connexion web et sessions révocables de 24 heures.
+- [Double authentification TOTP et administration](docs/administration.md) :
+  configuration volontaire par QR code, codes de secours, rôle attribué en CLI,
+  gestion des quotas réservée aux sessions administrateur validées avec 2FA.
 - Dossiers, liste, upload, téléchargement avec reprise HTTP, renommage,
   déplacement et copie de fichiers ou dossiers.
 - Corbeille avec restauration et suppression définitive confirmée dans le web.

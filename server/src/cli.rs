@@ -74,6 +74,14 @@ pub enum UserCommand {
     Enable {
         username: String,
     },
+    Admin {
+        username: String,
+        #[arg(long)]
+        remove: bool,
+    },
+    ResetTotp {
+        username: String,
+    },
     List,
     Export {
         #[arg(long)]
@@ -260,30 +268,52 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                         |row| row.get(0),
                     )?;
                     transaction.execute("UPDATE users SET enabled = 0 WHERE id = ?1", [&id])?;
-                    transaction.execute("DELETE FROM sessions WHERE user_id = ?1", [&id])?;
-                    transaction.execute("DELETE FROM app_tokens WHERE user_id = ?1", [&id])?;
-                    transaction.execute("DELETE FROM login_flows WHERE user_id = ?1", [&id])?;
+                    auth::revoke_user_access(&transaction, &id)?;
                     transaction.commit()?;
                     Ok(())
                 })
                 .await?;
             println!("Compte désactivé ; fichiers conservés.");
         }
+        UserCommand::Admin { username, remove } => {
+            state
+                .db
+                .call(move |db| crate::admin::set_role(db, &username, !remove))
+                .await?;
+            println!(
+                "Rôle administrateur modifié ; sessions web révoquées. L'accès admin exige le 2FA."
+            );
+        }
+        UserCommand::ResetTotp { username } => {
+            state
+                .db
+                .call(move |db| crate::mfa::reset(db, &username))
+                .await?;
+            println!(
+                "2FA réinitialisé ; sessions et appareils révoqués. Le statut admin reste soumis à une nouvelle configuration 2FA."
+            );
+        }
         UserCommand::List => {
             let users = state
                 .db
                 .call(|db| {
                     Ok(db
-                        .prepare("SELECT username, enabled FROM users ORDER BY username")?
+                        .prepare("SELECT username, enabled, is_admin, EXISTS(SELECT 1 FROM totp_credentials WHERE user_id = users.id) FROM users ORDER BY username")?
                         .query_map([], |row| {
-                            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+                            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?, row.get::<_, bool>(2)?, row.get::<_, bool>(3)?))
                         })?
                         .collect::<rusqlite::Result<Vec<_>>>()?)
                 })
                 .await?;
-            for (username, enabled) in users {
+            for (username, enabled, admin, mfa) in users {
                 let status = if enabled { "actif" } else { "inactif" };
-                println!("{username}\t{status}");
+                let role = if admin { "admin" } else { "utilisateur" };
+                let factor = if mfa {
+                    "2FA activé"
+                } else {
+                    "2FA non configuré"
+                };
+                println!("{username}\t{status}\t{role}\t{factor}");
             }
         }
         UserCommand::Export { output } => {
@@ -329,7 +359,7 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                 .call(|db| {
                     let transaction = db.transaction()?;
                     transaction.execute_batch(
-                        "DELETE FROM sessions; DELETE FROM app_tokens; DELETE FROM login_flows;",
+                        "DELETE FROM sessions; DELETE FROM app_tokens; DELETE FROM login_flows; DELETE FROM login_challenges; DELETE FROM totp_setups;",
                     )?;
                     transaction.commit()?;
                     Ok(())

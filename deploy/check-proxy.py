@@ -3,6 +3,7 @@
 import base64
 from collections.abc import Iterator
 from http.client import HTTPResponse
+import hmac
 import json
 import ssl
 import time
@@ -122,9 +123,70 @@ except urllib.error.HTTPError as error:
 else:
     raise AssertionError('nginx must preserve the origin check')
 
+
+def expect_denied(path: str, headers: dict[str, str], status: int) -> None:
+    """Require an authorization failure through the installed proxy."""
+    try:
+        request(path, headers=headers)
+    except urllib.error.HTTPError as error:
+        assert error.code == status
+    else:
+        raise AssertionError('This access must be denied: ' + path)
+
+
+expect_denied('/api/v1/admin/users', browser_headers, 403)
+with request('/admin') as response:
+    assert response.status == 200 and 'LiteCloud' in response.read().decode()
+with request('/api/v1/auth/totp/setup', 'POST', json.dumps({
+    'password': 'synthetic-package-password',
+}).encode(), browser_headers) as response:
+    assert response.headers['Cache-Control'] == 'no-store'
+    setup = json.load(response)
+encoded_secret = setup['secret']
+secret = base64.b32decode(encoded_secret + '=' * (-len(encoded_secret) % 8))
+counter = int(time.time()) // 30
+hashed = hmac.digest(secret, counter.to_bytes(8, 'big'), 'sha1')
+offset = hashed[-1] & 15
+code = str((int.from_bytes(hashed[offset:offset + 4], 'big') & 0x7fffffff) % 1000000).zfill(6)
+previous_cookie = browser_headers['Cookie']
+with request('/api/v1/auth/totp/confirm', 'POST', json.dumps({
+    'code': code,
+}).encode(), browser_headers) as response:
+    recovery = json.load(response)['recovery_codes']
+    assert len(recovery) == 10
+    browser_headers['Cookie'] = response.headers['Set-Cookie'].split(';', 1)[0]
+assert browser_headers['Cookie'] != previous_cookie, 'MFA must rotate the session'
+expect_denied('/api/v1/admin/users', {'Authorization': authorization}, 401)
+with request('/api/v1/auth/me', headers=browser_headers) as response:
+    assert json.load(response)['can_admin'] is True
+with request('/api/v1/admin/users', headers=browser_headers) as response:
+    accounts = json.load(response)
+    assert any(account['username'] == 'fixture' for account in accounts)
+with request('/api/v1/admin/users/fixture/quota', 'PATCH', json.dumps({
+    'quota': 20 * 1024 ** 3,
+}).encode(), browser_headers) as response:
+    assert response.status == 204
+
+login_headers = dict(browser_headers)
+del login_headers['Cookie']
+with request('/api/v1/auth/login', 'POST', json.dumps({
+    'username': 'fixture', 'password': 'synthetic-package-password',
+}).encode(), login_headers) as response:
+    pending = json.load(response)
+    assert pending['two_factor_required'] is True and 'Set-Cookie' not in response.headers
+with request('/api/v1/auth/login/totp', 'POST', json.dumps({
+    'challenge': pending['challenge'], 'code': recovery[0],
+}).encode(), login_headers) as response:
+    assert json.load(response)['can_admin'] is True
+    browser_headers['Cookie'] = response.headers['Set-Cookie'].split(';', 1)[0]
+with request('/api/v1/auth/totp', headers=browser_headers) as response:
+    assert json.load(response)['recovery_codes_remaining'] == 9
+
 access_log = Path('/var/log/nginx/litecloud-access.log').read_text(encoding='utf-8')
 assert 'proxy-check' not in access_log and token not in access_log
 assert 'fixture' not in access_log
+assert setup['secret'] not in access_log and recovery[0] not in access_log
 assert observed_streaming
 print('nginx Unix filename round-trip checks passed.')
 print('nginx TLS, login, streaming chunked upload, range download and CSRF checks passed.')
+print('nginx MFA enrollment, session rotation, recovery login and admin quota checks passed.')

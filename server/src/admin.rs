@@ -1,0 +1,136 @@
+use crate::{
+    auth,
+    error::{AppError, Result},
+    security::validate_username,
+    state::AppState,
+};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+fn require_admin(db: &Connection, identity: &auth::Identity, now: i64) -> Result<()> {
+    let allowed: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM users u JOIN sessions s ON s.user_id = u.id
+         JOIN totp_credentials t ON t.user_id = u.id WHERE u.id = ?1 AND s.token_hash = ?2
+         AND u.enabled = 1 AND u.is_admin = 1 AND s.mfa_verified = 1 AND s.expires_at > ?3)",
+        params![identity.user.id, identity.session, now],
+        |row| row.get(0),
+    )?;
+    if !allowed {
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "L'administration exige un compte administrateur et une connexion avec 2FA.",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct Account {
+    username: String,
+    quota: u64,
+    enabled: bool,
+    is_admin: bool,
+    two_factor_enabled: bool,
+}
+
+pub async fn users(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<Account>>> {
+    let identity = auth::browser_identity(&state, &headers, false).await?;
+    let now = state.now();
+    state
+        .db
+        .call(move |db| {
+            require_admin(db, &identity, now)?;
+            let mut statement = db.prepare(
+                "SELECT username, quota, enabled, is_admin,
+                 EXISTS(SELECT 1 FROM totp_credentials WHERE user_id = users.id)
+                 FROM users ORDER BY username LIMIT 1001",
+            )?;
+            let accounts = statement
+                .query_map([], |row| {
+                    Ok(Account {
+                        username: row.get(0)?,
+                        quota: row.get::<_, i64>(1)? as u64,
+                        enabled: row.get(2)?,
+                        is_admin: row.get(3)?,
+                        two_factor_enabled: row.get(4)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if accounts.len() > 1000 {
+                return Err(AppError::bad_request(
+                    "Cette interface est limitée à 1000 comptes.",
+                ));
+            }
+            Ok(Json(accounts))
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Quota {
+    quota: u64,
+}
+
+pub async fn quota(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+    Json(input): Json<Quota>,
+) -> Result<StatusCode> {
+    let identity = auth::browser_identity(&state, &headers, true).await?;
+    validate_username(&username)?;
+    if input.quota == 0 || input.quota > i64::MAX as u64 {
+        return Err(AppError::bad_request("Quota invalide."));
+    }
+    let now = state.now();
+    state
+        .db
+        .call(move |db| {
+            let transaction = db.transaction()?;
+            require_admin(&transaction, &identity, now)?;
+            let changed = transaction.execute(
+                "UPDATE users SET quota = ?1 WHERE username = ?2",
+                params![input.quota as i64, username],
+            )?;
+            if changed != 1 {
+                return Err(AppError::new(
+                    StatusCode::NOT_FOUND,
+                    "Utilisateur introuvable.",
+                ));
+            }
+            transaction.commit()?;
+            Ok(())
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) fn set_role(db: &mut Connection, username: &str, enabled: bool) -> Result<()> {
+    let transaction = db.transaction()?;
+    let id: String = transaction
+        .query_row(
+            "SELECT id FROM users WHERE username = ?1",
+            [username],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::bad_request("Utilisateur introuvable."))?;
+    transaction.execute(
+        "UPDATE users SET is_admin = ?1 WHERE id = ?2",
+        params![enabled, id],
+    )?;
+    transaction.execute("DELETE FROM sessions WHERE user_id = ?1", [&id])?;
+    transaction.execute("DELETE FROM login_challenges WHERE user_id = ?1", [&id])?;
+    transaction.execute("DELETE FROM login_flows WHERE user_id = ?1", [&id])?;
+    transaction.commit()?;
+    Ok(())
+}

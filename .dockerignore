@@ -27,3 +27,4 @@
 !deploy/**
 !docs/
 !docs/*.md
+!docs/third-party-mfa-licenses.txt

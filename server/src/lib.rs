@@ -1,3 +1,4 @@
+mod admin;
 mod auth;
 mod backup;
 mod chunks;
@@ -9,6 +10,7 @@ mod error;
 mod files;
 mod http;
 mod maintenance;
+mod mfa;
 mod migration;
 mod native;
 mod ocs;
