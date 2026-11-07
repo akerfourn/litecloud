@@ -2,6 +2,7 @@ import { formatSize } from './api';
 import { FileActions } from './file-actions';
 import type { FileItemProps } from './file-card';
 import { FileSymbol } from './file-symbol';
+import { Icon } from './icons';
 import { useFolderDrop } from './use-file-move';
 
 export function FileRow({
@@ -16,6 +17,16 @@ export function FileRow({
   const target = useFolderDrop(entry.path, drag);
   function start(event: DragEvent) {
     drag.start(event, entry);
+    if (event.defaultPrevented || event.dataTransfer === null) return;
+    if (event.currentTarget instanceof HTMLElement) {
+      const row = event.currentTarget.closest('.file-row');
+      if (row instanceof HTMLElement) {
+        event.dataTransfer.setDragImage(row, 30, row.offsetHeight / 2);
+      }
+    }
+  }
+  function move() {
+    onAction({ kind: 'move', entry });
   }
   function open() {
     if (entry.is_directory) onOpen(entry.path);
@@ -26,19 +37,31 @@ export function FileRow({
   let dropEvents = {};
   if (entry.is_directory) dropEvents = target.events;
   return (
-    <tr data-drop-target={entry.is_directory && target.highlighted} {...dropEvents}>
+    <tr
+      className="file-row"
+      data-drop-target={entry.is_directory && target.highlighted}
+      {...dropEvents}
+    >
       <td>
-        <button
-          className="file-label"
-          onClick={open}
-          title={entry.name}
-          draggable={!busy}
-          onDragStart={start}
-          onDragEnd={drag.end}
-        >
-          <FileSymbol entry={entry} />
-          <span className="file-name">{entry.name}</span>
-        </button>
+        <div className="file-row-name">
+          <button
+            type="button"
+            className="file-drag-handle"
+            draggable={!busy}
+            disabled={busy}
+            onDragStart={start}
+            onDragEnd={drag.end}
+            onClick={move}
+            aria-label={`Déplacer ${entry.name}`}
+            title="Glisser pour déplacer, ou cliquer pour choisir un dossier"
+          >
+            <Icon name="grip" />
+          </button>
+          <button className="file-label" onClick={open} title={entry.name}>
+            <FileSymbol entry={entry} />
+            <span className="file-name">{entry.name}</span>
+          </button>
+        </div>
       </td>
       <td className="file-size">{size}</td>
       <td className="file-date">

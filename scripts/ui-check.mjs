@@ -440,8 +440,9 @@ async function fileAction(name, action) {
 }
 async function beginDrag(name, target) {
   await evaluate(`(() => {
-    const source = Array.from(document.querySelectorAll('.file-card-open, .file-label'))
+    const item = Array.from(document.querySelectorAll('.file-card-open, .file-label'))
       .find(button => button.title === ${JSON.stringify(name)});
+    const source = item.closest('.file-row')?.querySelector('.file-drag-handle') ?? item;
     window.fixtureDrag = new DataTransfer();
     source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true,
       dataTransfer: window.fixtureDrag }));
@@ -512,6 +513,69 @@ try {
   );
   await ready("document.querySelector('.storage-meter progress') !== null");
   await screenshot('files-list.png');
+  assert.equal(
+    await evaluate(
+      "Array.from(document.querySelectorAll('.file-label')).every(button => !button.draggable && getComputedStyle(button).cursor === 'pointer')",
+    ),
+    true,
+    'File names must retain their ordinary pointer cursor and must not initiate a drag',
+  );
+  assert.equal(
+    await evaluate(
+      "Array.from(document.querySelectorAll('.file-row [draggable=true]')).every(element => element.matches('.file-drag-handle'))",
+    ),
+    true,
+    'Only the dedicated handle may initiate a list drag',
+  );
+  await ready("getComputedStyle(document.querySelector('.file-drag-handle')).opacity === '0'");
+  const fileNamePosition = await evaluate(
+    "document.querySelector('.file-name').getBoundingClientRect().x",
+  );
+  const rowPoint = await evaluate(
+    "(() => { const rect = document.querySelector('.file-label').getBoundingClientRect(); return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }; })()",
+  );
+  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', ...rowPoint });
+  await ready("getComputedStyle(document.querySelector('.file-drag-handle')).opacity === '1'");
+  assert.equal(
+    await evaluate("getComputedStyle(document.querySelector('.file-drag-handle')).cursor"),
+    'grab',
+  );
+  assert.equal(
+    await evaluate("document.querySelector('.file-name').getBoundingClientRect().x"),
+    fileNamePosition,
+    'Showing a handle must not shift the name',
+  );
+  await screenshot('files-drag-handle-hover.png', '.table-scroll');
+  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
+  await ready("getComputedStyle(document.querySelector('.file-drag-handle')).opacity === '0'");
+  await evaluate("document.querySelector('.file-drag-handle').focus()");
+  await ready("getComputedStyle(document.querySelector('.file-drag-handle')).opacity === '1'");
+  assert.equal(await evaluate("document.activeElement.matches('.file-drag-handle')"), true);
+  await command('Page.bringToFront');
+  await command('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Enter',
+    code: 'Enter',
+    windowsVirtualKeyCode: 13,
+    text: '\r',
+    unmodifiedText: '\r',
+  });
+  await command('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Enter',
+    code: 'Enter',
+    windowsVirtualKeyCode: 13,
+  });
+  await ready("document.querySelector('.transfer-dialog[open]') !== null");
+  await evaluate(
+    "Array.from(document.querySelectorAll('.transfer-dialog button')).find(button => button.textContent.trim() === 'Annuler').click()",
+  );
+  await ready("document.querySelector('.transfer-dialog') === null");
+  assert.equal(
+    transfers.length,
+    0,
+    'Keyboard access to the handle must not move anything before confirmation',
+  );
   await evaluate("document.querySelector('[role=combobox]').click()");
   await ready("document.querySelectorAll('[role=option]').length === 3");
   await screenshot('sort-menu.png');

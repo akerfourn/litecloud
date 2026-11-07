@@ -842,6 +842,51 @@ tbody tr:hover {
 .file-label:hover:not(:disabled) {
   background: transparent;
 }
+.file-row-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.file-row-name .file-label {
+  flex: 1;
+}
+.file-row-name .file-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 32px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  pointer-events: none;
+}
+.file-row:hover .file-drag-handle,
+.file-row:focus-within .file-drag-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+.file-row-name .file-drag-handle:hover:not(:disabled) {
+  background: var(--green-soft);
+  color: var(--green-ink);
+}
+.file-row-name .file-drag-handle:active:not(:disabled) {
+  cursor: grabbing;
+  transform: none;
+}
+.file-drag-handle .icon {
+  width: 18px;
+  height: 18px;
+}
+@media (hover: none) and (pointer: coarse) {
+  .file-row-name .file-drag-handle {
+    display: none;
+  }
+}
 .file-name {
   overflow: hidden;
   text-overflow: ellipsis;
