@@ -1,8 +1,9 @@
 import preact from '@preact/preset-vite';
 import { defineConfig } from 'vitest/config';
+import { pdfAssets } from './pdf-assets.mjs';
 
 export default defineConfig({
-  plugins: [preact()],
+  plugins: [preact(), ...pdfAssets()],
   server: {
     host: '127.0.0.1',
     port: 5173,

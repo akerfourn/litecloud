@@ -1,0 +1,61 @@
+const languages: Record<string, string> = {
+  txt: 'plaintext',
+  log: 'plaintext',
+  csv: 'plaintext',
+  md: 'markdown',
+  markdown: 'markdown',
+  js: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  jsx: 'javascript',
+  ts: 'typescript',
+  tsx: 'typescript',
+  json: 'json',
+  jsonc: 'json',
+  html: 'xml',
+  htm: 'xml',
+  xml: 'xml',
+  svg: 'xml',
+  css: 'css',
+  scss: 'scss',
+  less: 'less',
+  py: 'python',
+  rs: 'rust',
+  go: 'go',
+  sh: 'bash',
+  bash: 'bash',
+  zsh: 'bash',
+  ps1: 'powershell',
+  sql: 'sql',
+  yaml: 'yaml',
+  yml: 'yaml',
+  ini: 'ini',
+  toml: 'ini',
+  conf: 'ini',
+  cfg: 'ini',
+  properties: 'properties',
+  c: 'c',
+  h: 'c',
+  cpp: 'cpp',
+  hpp: 'cpp',
+  cc: 'cpp',
+  java: 'java',
+  kt: 'kotlin',
+  cs: 'csharp',
+  php: 'php',
+  rb: 'ruby',
+  diff: 'diff',
+  patch: 'diff',
+  tex: 'latex',
+  r: 'r',
+  lua: 'lua',
+};
+
+export function textLanguage(name: string): string | null {
+  const lower = name.toLowerCase();
+  if (lower === 'dockerfile') return 'dockerfile';
+  if (lower === 'makefile') return 'makefile';
+  if (lower === '.gitignore' || lower === '.editorconfig' || lower === '.env') return 'ini';
+  const suffix = lower.slice(lower.lastIndexOf('.') + 1);
+  return languages[suffix] ?? null;
+}

@@ -1,0 +1,187 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { FileEntry } from './api';
+import { Icon } from './icons';
+import { openPdf, type PdfSession } from './pdf-session';
+import 'pdfjs-dist/web/pdf_viewer.css';
+
+export default function PdfPreview({ entry }: { entry: FileEntry }) {
+  const container = useRef<HTMLDivElement>(null);
+  const pages = useRef<HTMLDivElement>(null);
+  const session = useRef<PdfSession | null>(null);
+  const [count, setCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    let current: PdfSession | null = null;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    async function load() {
+      if (container.current === null || pages.current === null) return;
+      current = await openPdf(entry, container.current, pages.current, setPage);
+      if (cancelled) {
+        await current.dispose();
+        return;
+      }
+      session.current = current;
+      timeout = setTimeout(() => {
+        setError('Le PDF met trop de temps à répondre. Vous pouvez le télécharger ou réessayer.');
+        void current?.dispose();
+      }, 120000);
+      const document = await current.ready;
+      if (!cancelled) setCount(document.numPages);
+      clearTimeout(timeout);
+    }
+    void load().catch((reason: unknown) => {
+      clearTimeout(timeout);
+      if (cancelled) return;
+      let message = 'Impossible d’afficher ce PDF. Vous pouvez le télécharger pour le consulter.';
+      if (reason instanceof Error && 'status' in reason && reason.status === 401)
+        window.dispatchEvent(new Event('litecloud-session-expired'));
+      if (reason instanceof Error && 'status' in reason && reason.status === 412)
+        message = 'Le fichier a changé. Actualisez le dossier avant de le rouvrir.';
+      if (reason instanceof Error && reason.name === 'PasswordException')
+        message = 'Ce PDF est protégé par un mot de passe. Téléchargez-le pour l’ouvrir.';
+      setError(message);
+    });
+    return () => {
+      cancelled = true;
+      clearTimeout(timeout);
+      session.current = null;
+      void current?.dispose();
+    };
+  }, [entry]);
+  function previous() {
+    if (session.current !== null) session.current.viewer.currentPageNumber = Math.max(1, page - 1);
+  }
+  function next() {
+    if (session.current !== null)
+      session.current.viewer.currentPageNumber = Math.min(count, page + 1);
+  }
+  function select(event: Event) {
+    if (!(event.currentTarget instanceof HTMLInputElement)) return;
+    const number = Number(event.currentTarget.value);
+    if (Number.isInteger(number) && number >= 1 && number <= count && session.current !== null)
+      session.current.viewer.currentPageNumber = number;
+  }
+  function zoomIn() {
+    if (session.current !== null)
+      session.current.viewer.currentScale = Math.min(4, session.current.viewer.currentScale * 1.2);
+  }
+  function zoomOut() {
+    if (session.current !== null)
+      session.current.viewer.currentScale = Math.max(
+        0.25,
+        session.current.viewer.currentScale / 1.2,
+      );
+  }
+  function fit() {
+    if (session.current !== null) session.current.viewer.currentScaleValue = 'page-width';
+  }
+  function changeQuery(event: Event) {
+    if (event.currentTarget instanceof HTMLInputElement) setQuery(event.currentTarget.value);
+  }
+  function find(event: SubmitEvent) {
+    event.preventDefault();
+    session.current?.events.dispatch('find', {
+      type: 'again',
+      query,
+      caseSensitive: false,
+      entireWord: false,
+      highlightAll: true,
+      findPrevious: false,
+    });
+  }
+  let feedback = null;
+  if (count === 0)
+    feedback = (
+      <p className="pdf-status" role="status">
+        Chargement du PDF…
+      </p>
+    );
+  if (error !== '')
+    feedback = (
+      <p className="error pdf-status" role="alert">
+        {error}
+      </p>
+    );
+  return (
+    <section className="pdf-preview" aria-label="Lecteur PDF">
+      <div className="pdf-toolbar">
+        <div className="button-row">
+          <button
+            className="icon-button"
+            onClick={previous}
+            disabled={page <= 1 || count === 0}
+            aria-label="Page précédente"
+          >
+            <Icon name="chevron-left" />
+          </button>
+          <label className="pdf-page-number">
+            <span className="sr-only">Page du PDF</span>
+            <input
+              type="number"
+              min="1"
+              max={count}
+              value={page}
+              onChange={select}
+              disabled={count === 0}
+            />{' '}
+            / {count}
+          </label>
+          <button
+            className="icon-button"
+            onClick={next}
+            disabled={page >= count}
+            aria-label="Page suivante"
+          >
+            <Icon name="chevron" />
+          </button>
+        </div>
+        <div className="button-row">
+          <button
+            className="icon-button"
+            onClick={zoomOut}
+            disabled={count === 0}
+            aria-label="Réduire le PDF"
+          >
+            <Icon name="minus" />
+          </button>
+          <button onClick={fit} disabled={count === 0}>
+            Largeur
+          </button>
+          <button
+            className="icon-button"
+            onClick={zoomIn}
+            disabled={count === 0}
+            aria-label="Agrandir le PDF"
+          >
+            <Icon name="plus" />
+          </button>
+        </div>
+        <form onSubmit={find} className="pdf-search">
+          <input
+            value={query}
+            onInput={changeQuery}
+            placeholder="Rechercher dans le PDF"
+            aria-label="Rechercher dans le PDF"
+          />
+          <button
+            type="submit"
+            className="icon-button"
+            disabled={count === 0 || query === ''}
+            aria-label="Rechercher"
+          >
+            <Icon name="search" />
+          </button>
+        </form>
+      </div>
+      <div className="pdf-stage">
+        {feedback}
+        <div ref={container} className="pdf-scroll-container" tabIndex={0}>
+          <div ref={pages} className="pdfViewer" />
+        </div>
+      </div>
+    </section>
+  );
+}

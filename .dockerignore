@@ -8,6 +8,7 @@
 !frontend/package.json
 !frontend/tsconfig*.json
 !frontend/vite.config.ts
+!frontend/pdf-assets.*
 !frontend/index.html
 !frontend/src/
 !frontend/src/**
@@ -28,3 +29,4 @@
 !docs/
 !docs/*.md
 !docs/third-party-mfa-licenses.txt
+!docs/third-party-preview-licenses.txt

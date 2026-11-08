@@ -1,112 +1,144 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { errorMessage, formatSize, type FileEntry } from './api';
+import { formatSize, type FileEntry } from './api';
+import type { FileAction } from './file-action';
 import { contentUrl, previewType } from './file-types';
-import { FileSymbol } from './file-symbol';
 import { Icon } from './icons';
-import { loadPreview } from './preview-loader';
+import { FileActions } from './file-actions';
+import { galleryNeighbor } from './preview-policy';
+import { PreviewContentView } from './preview-content';
+import { PreviewDeleteDialog } from './preview-delete-dialog';
+import './preview.css';
 
-export function FilePreview({ entry, onClose }: { entry: FileEntry; onClose: () => void }) {
+interface FilePreviewProps {
+  entry: FileEntry;
+  entries: FileEntry[];
+  onClose: () => void;
+  onNavigate: (entry: FileEntry) => void;
+  onAction: (action: FileAction) => void;
+  onDeleted: (entry: FileEntry) => void;
+}
+
+export function FilePreview({
+  entry,
+  entries,
+  onClose,
+  onNavigate,
+  onAction,
+  onDeleted,
+}: FilePreviewProps) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [imageUrl, setImageUrl] = useState('');
-  const [text, setText] = useState<string | null>(null);
-  const [loading, setLoading] = useState(previewType(entry) !== null);
-  const [error, setError] = useState('');
+  const [deleting, setDeleting] = useState(false);
   useEffect(() => {
     dialog.current?.showModal();
-    const controller = new AbortController();
-    let objectUrl = '';
-    if (previewType(entry) !== null) {
-      void loadPreview(entry, AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]))
-        .then((preview) => {
-          if (controller.signal.aborted) return;
-          if (preview.kind === 'image') {
-            objectUrl = URL.createObjectURL(preview.blob);
-            setImageUrl(objectUrl);
-          } else setText(preview.text);
-        })
-        .catch((error: unknown) => {
-          if (!controller.signal.aborted) setError(errorMessage(error));
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
-        });
-    }
-    return () => {
-      controller.abort();
-      if (objectUrl !== '') URL.revokeObjectURL(objectUrl);
-    };
-  }, [entry]);
-  function validateImage(event: Event) {
+  }, []);
+  const files = entries.filter((item) => !item.is_directory);
+  const position = files.findIndex((item) => item.id === entry.id && item.path === entry.path);
+  const previous = galleryNeighbor(entries, entry, -1);
+  const next = galleryNeighbor(entries, entry, 1);
+  function goPrevious() {
+    if (previous !== null) onNavigate(previous);
+  }
+  function goNext() {
+    if (next !== null) onNavigate(next);
+  }
+  function askDelete() {
+    setDeleting(true);
+  }
+  function cancelDelete() {
+    setDeleting(false);
+  }
+  function deleted(entry: FileEntry) {
+    setDeleting(false);
+    onDeleted(entry);
+  }
+  function navigate(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     if (
-      event.currentTarget instanceof HTMLImageElement &&
-      event.currentTarget.naturalWidth * event.currentTarget.naturalHeight > 40_000_000
+      event.target instanceof Element &&
+      event.target.closest(
+        'input, textarea, select, .pdf-preview, .text-preview, .file-actions[open]',
+      ) !== null
     )
-      setError(
-        'Cette image est trop grande pour un aperçu confortable. Téléchargez-la pour la consulter.',
-      );
+      return;
+    if (event.key === 'ArrowLeft' && previous !== null) {
+      event.preventDefault();
+      goPrevious();
+    }
+    if (event.key === 'ArrowRight' && next !== null) {
+      event.preventDefault();
+      goNext();
+    }
   }
-  function imageError() {
-    setError('Le navigateur ne parvient pas à afficher cette image.');
-  }
-  let content = (
-    <div className="preview-unavailable">
-      <FileSymbol entry={entry} large />
-      <h2>{entry.name}</h2>
-      <p className="muted">
-        Téléchargez ce fichier pour le consulter dans votre application habituelle.
-      </p>
-    </div>
-  );
-  if (loading)
-    content = (
-      <div className="preview-loading" role="status">
-        <span className="spinner" />
-        Préparation de l'aperçu…
-      </div>
-    );
-  else if (error !== '')
-    content = (
-      <p className="error" role="alert">
-        {error}
-      </p>
-    );
-  else if (imageUrl !== '')
-    content = (
-      <img
-        className="preview-image"
-        src={imageUrl}
-        alt={entry.name}
-        onLoad={validateImage}
-        onError={imageError}
-      />
-    );
-  else if (text !== null) content = <pre className="preview-text">{text}</pre>;
+  let confirmation = null;
+  if (deleting)
+    confirmation = <PreviewDeleteDialog entry={entry} onClose={cancelDelete} onDeleted={deleted} />;
   return (
-    <dialog
-      className="preview-dialog"
-      ref={dialog}
-      onCancel={onClose}
-      aria-labelledby="preview-title"
-    >
-      <div className="preview-header">
-        <div>
-          <h2 id="preview-title">{entry.name}</h2>
-          <span className="muted">
-            {formatSize(entry.size)} · {new Date(entry.modified * 1000).toLocaleDateString('fr-FR')}
-          </span>
+    <>
+      <dialog
+        className="preview-dialog"
+        ref={dialog}
+        onCancel={onClose}
+        onKeyDown={navigate}
+        aria-labelledby="preview-title"
+      >
+        <div className="preview-header">
+          <div>
+            <h2 id="preview-title">{entry.name}</h2>
+            <span className="muted">
+              {formatSize(entry.size)} ·{' '}
+              {new Date(entry.modified * 1000).toLocaleDateString('fr-FR')}
+            </span>
+          </div>
+          <div className="preview-header-actions">
+            <FileActions
+              entry={entry}
+              busy={false}
+              onAction={onAction}
+              onRemove={askDelete}
+              vertical
+            />
+            <button
+              className="icon-button preview-close"
+              onClick={onClose}
+              aria-label="Fermer l’aperçu"
+              autoFocus
+            >
+              <Icon name="close" />
+            </button>
+          </div>
         </div>
-        <button className="icon-button" onClick={onClose} aria-label="Fermer l'aperçu">
-          <Icon name="close" />
-        </button>
-      </div>
-      <div className="preview-content">{content}</div>
-      <div className="preview-footer">
-        <span>Un aperçu, juste pour vous.</span>
-        <a className="button primary" href={contentUrl(entry.path)} download={entry.name}>
-          <Icon name="download" />
-          Télécharger
-        </a>
-      </div>
-    </dialog>
+        <div className="preview-stage" data-kind={previewType(entry)}>
+          <button
+            className="icon-button preview-previous"
+            onClick={goPrevious}
+            disabled={previous === null}
+            aria-label="Fichier précédent"
+          >
+            <Icon name="chevron-left" />
+          </button>
+          <div className="preview-content">
+            <PreviewContentView entry={entry} />
+          </div>
+          <button
+            className="icon-button preview-next"
+            onClick={goNext}
+            disabled={next === null}
+            aria-label="Fichier suivant"
+          >
+            <Icon name="chevron" />
+          </button>
+        </div>
+        <div className="preview-footer">
+          <span aria-live="polite">
+            {position + 1} / {files.length} · Dans l’ordre de votre liste
+          </span>
+          <a className="button primary" href={contentUrl(entry.path)} download={entry.name}>
+            <Icon name="download" />
+            Télécharger
+          </a>
+        </div>
+      </dialog>
+      {confirmation}
+    </>
   );
 }

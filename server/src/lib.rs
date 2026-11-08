@@ -17,6 +17,7 @@ mod native;
 mod ocs;
 mod offline;
 mod paths;
+mod preview_settings;
 mod security;
 mod state;
 mod storage;

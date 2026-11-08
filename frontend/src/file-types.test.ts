@@ -40,12 +40,14 @@ describe('local file organization', () => {
       'Photos',
     ]);
   });
-  it('only offers bounded image and plain-text previews', () => {
+  it('recognizes safe preview types independently from automatic download thresholds', () => {
     expect(previewType(file('photo.PNG'))).toBe('image');
     expect(previewType(file('notes.md'))).toBe('text');
-    for (const name of ['page.html', 'drawing.svg', 'document.pdf', 'script.js'])
-      expect(previewType(file(name))).toBeNull();
-    expect(previewType(file('photo.png', { size: IMAGE_PREVIEW_LIMIT + 1 }))).toBeNull();
+    for (const name of ['page.html', 'drawing.svg', 'script.js', 'main.rs'])
+      expect(previewType(file(name))).toBe('text');
+    expect(previewType(file('document.pdf'))).toBe('pdf');
+    expect(previewType(file('archive.zip'))).toBeNull();
+    expect(previewType(file('photo.png', { size: IMAGE_PREVIEW_LIMIT + 1 }))).toBe('image');
     expect(previewType(file('photo.png', { size: -1 }))).toBeNull();
     expect(previewType(file('folder.txt', { is_directory: true }))).toBeNull();
     expect(contentUrl('été/a&b.txt')).toBe('/api/v1/content?path=%C3%A9t%C3%A9%2Fa%26b.txt');

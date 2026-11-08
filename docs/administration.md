@@ -5,9 +5,9 @@ L'administration web exige trois conditions vérifiées par le serveur : compte
 actif désigné administrateur en CLI, 2FA configuré et session web ayant validé
 ce second facteur. Un jeton d'application ne donne jamais accès à cette API.
 
-Le premier périmètre comprend la liste des comptes et la modification de leur
-quota. Les politiques globales, inscriptions et options de partage viendront
-dans une évolution ultérieure.
+L'administration comprend la liste des comptes, la modification de leur quota et
+les [seuils d'aperçu automatique](previews.md) depuis 0.8.0. Les inscriptions et
+les options de partage viendront dans une évolution ultérieure.
 
 ## Mettre à jour une instance existante
 
@@ -16,6 +16,10 @@ ajoute ensuite le schéma 4 pour le
 [cache des tailles de dossiers](folder-sizes.md). Les comptes existants restent
 sans rôle administrateur et sans 2FA jusqu'à leur configuration explicite. Les
 sessions existantes restent utilisables pour ces comptes.
+
+La version 0.8.0 applique le schéma 5 pour les seuils d'aperçu. Préserver la
+base et sa clé MFA avant cette mise à jour, y compris en venant de 0.7.x. Un
+binaire 0.7.x ne peut pas ouvrir une base au schéma 5.
 
 Préserver une sauvegarde récente des fichiers. Pour conserver aussi l'ancienne
 base avant cette migration, le script suivant sauvegarde **uniquement les
@@ -57,7 +61,7 @@ redémarre automatiquement un service précédemment actif :
 
 ```sh
 sudo systemctl start litecloud
-sudo apt install ./litecloud_0.7.0-1_amd64.deb
+sudo apt install ./litecloud_0.8.0-1_amd64.deb
 sudo systemctl status litecloud
 ```
 

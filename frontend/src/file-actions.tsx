@@ -11,7 +11,13 @@ export interface FileActionsProps {
   onRemove: (entry: FileEntry) => void;
 }
 
-export function FileActions({ entry, busy, onAction, onRemove }: FileActionsProps) {
+export function FileActions({
+  entry,
+  busy,
+  onAction,
+  onRemove,
+  vertical = false,
+}: FileActionsProps & { vertical?: boolean }) {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function outside(event: PointerEvent) {
@@ -45,12 +51,16 @@ export function FileActions({ entry, busy, onAction, onRemove }: FileActionsProp
     onRemove(entry);
   }
   function escape(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && menu.current?.open === true) {
+      event.preventDefault();
+      event.stopPropagation();
       close();
       menu.current?.querySelector('summary')?.focus();
     }
   }
   let download = null;
+  let icon: 'more' | 'more-vertical' = 'more';
+  if (vertical) icon = 'more-vertical';
   if (!entry.is_directory)
     download = (
       <a href={contentUrl(entry.path)} download={entry.name} onClick={close}>
@@ -61,7 +71,7 @@ export function FileActions({ entry, busy, onAction, onRemove }: FileActionsProp
   return (
     <details className="file-actions" ref={menu} onKeyDown={escape}>
       <summary className="icon-button" aria-label={`Actions pour ${entry.name}`} title="Actions">
-        <Icon name="more" />
+        <Icon name={icon} />
       </summary>
       <div className="action-menu">
         {download}

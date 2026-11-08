@@ -34,6 +34,11 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/auth/approve", post(auth::approve_flow))
         .route("/v1/auth/flow-info", post(auth::flow_info))
         .route("/v1/files", get(native::list))
+        .route("/v1/preview-settings", get(crate::preview_settings::get))
+        .route(
+            "/v1/admin/preview-settings",
+            axum::routing::patch(crate::preview_settings::update),
+        )
         .route("/v1/folder-sizes", get(native::folder_sizes))
         .route("/v1/content", get(native::get).put(native::put))
         .route("/v1/directories", post(native::directory))
@@ -126,7 +131,7 @@ async fn security_headers(State(state): State<AppState>, request: Request, next:
         "permissions-policy",
         HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
     );
-    headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"));
+    headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"));
     headers.insert(
         "cache-control",
         HeaderValue::from_static(if asset {

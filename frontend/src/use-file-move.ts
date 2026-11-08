@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { FileEntry } from './api';
 import { transferError } from './file-transfer';
 
@@ -52,7 +52,7 @@ export function useFileMove(
 
 export function useFolderDrop(directory: string, drag: FileDrag) {
   const [hovered, setHovered] = useState(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!drag.active) setHovered(false);
   }, [drag.active]);
   function over(event: DragEvent) {

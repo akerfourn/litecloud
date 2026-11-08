@@ -312,8 +312,16 @@ h2 {
   opacity: 0.5;
 }
 .sidebar-bottom {
+  display: flex;
+  flex-direction: column;
   margin-top: auto;
   padding-top: 45px;
+}
+.server-version {
+  display: block;
+  margin: 0 5px;
+  font-size: 10px;
+  color: var(--sidebar-muted, #a9baad);
 }
 .storage-meter {
   border: 1px solid #ffffff13;
@@ -1566,82 +1574,6 @@ dialog .button-row {
   outline-offset: -2px;
   background: var(--green-soft) !important;
 }
-.preview-dialog {
-  width: min(950px, calc(100% - 40px));
-  padding: 0;
-}
-.preview-header {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  justify-content: space-between;
-  padding: 20px 25px;
-  border-bottom: 1px solid var(--line);
-}
-.preview-header > div {
-  min-width: 0;
-}
-.preview-header h2 {
-  font-size: 16px;
-  overflow-wrap: anywhere;
-  margin: 0 0 5px;
-}
-.preview-header span {
-  font-size: 11px;
-}
-.preview-content {
-  min-height: 350px;
-  max-height: 65dvh;
-  overflow: auto;
-  background: var(--surface-soft);
-  display: grid;
-  place-items: center;
-  padding: 20px;
-}
-.preview-image {
-  width: 100%;
-  height: 100%;
-  max-height: 60dvh;
-  object-fit: contain;
-  border-radius: 7px;
-}
-.preview-text {
-  justify-self: stretch;
-  align-self: start;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-  line-height: 1.7;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  margin: 0;
-}
-.preview-unavailable {
-  text-align: center;
-  max-width: 420px;
-  padding: 25px;
-}
-.preview-unavailable .file-symbol {
-  margin: 0 auto 25px;
-}
-.preview-unavailable h2 {
-  font-size: 18px;
-  overflow-wrap: anywhere;
-}
-.preview-unavailable p {
-  font-size: 12px;
-  margin-top: 14px;
-}
-.preview-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  padding: 17px 25px;
-}
-.preview-footer > span {
-  font-size: 11px;
-  color: var(--muted);
-}
 .preview-loading,
 .boot-state {
   display: flex;
@@ -2194,5 +2126,15 @@ dialog .button-row {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+.workspace-footer .server-version {
+  display: none;
+}
+@media (max-width: 850px) {
+  .workspace-footer .server-version {
+    display: block;
+    color: var(--muted);
   }
 }

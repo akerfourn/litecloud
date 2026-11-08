@@ -11,6 +11,7 @@ import { useTheme } from './preferences';
 import { Brand } from './icons';
 import { ThemeButton, Workspace, type WorkspaceView } from './workspace';
 import { TransferPanel } from './transfer-panel';
+import { PreviewSettingsProvider } from './preview-settings';
 
 const AdminPage = lazy(() => import('./admin-page'));
 const SecurityPanel = lazy(() =>
@@ -124,24 +125,26 @@ function Home({
       </p>
     );
   return (
-    <Workspace
-      user={user}
-      view={view}
-      revision={quotaRevision}
-      dark={dark}
-      onTheme={onTheme}
-      onView={navigate}
-      onLogout={signOut}
-    >
-      {errorContent}
-      {content}
-      <TransferPanel
-        jobs={uploads.jobs}
-        busy={uploads.busy}
-        onCancel={uploads.cancel}
-        onDismiss={uploads.dismiss}
-      />
-    </Workspace>
+    <PreviewSettingsProvider>
+      <Workspace
+        user={user}
+        view={view}
+        revision={quotaRevision}
+        dark={dark}
+        onTheme={onTheme}
+        onView={navigate}
+        onLogout={signOut}
+      >
+        {errorContent}
+        {content}
+        <TransferPanel
+          jobs={uploads.jobs}
+          busy={uploads.busy}
+          onCancel={uploads.cancel}
+          onDismiss={uploads.dismiss}
+        />
+      </Workspace>
+    </PreviewSettingsProvider>
   );
 }
 

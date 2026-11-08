@@ -24,7 +24,9 @@ l'ensemble de ses fonctionnalités.
 - Corbeille avec restauration et suppression définitive confirmée dans le web.
   Les versions remplacées sont également conservées dans la corbeille.
 - Interface adaptative, thèmes clair/sombre, vues liste/grille, recherche et
-  filtres locaux. Aperçus d'images et de textes chargés à la demande.
+  filtres locaux et version du serveur visible.
+- [Aperçus avec navigation et actions](docs/previews.md), seuils automatiques
+  configurables par les admins, lecteur PDF.js et coloration du code en worker.
 - Déplacement par glisser-déposer sur un dossier ou le fil d'Ariane, avec
   poignée dédiée au survol ou au focus clavier en vue liste, confirmation et
   choix de destination dans une arborescence chargée à la demande. Sélecteur de

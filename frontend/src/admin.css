@@ -2,6 +2,38 @@
   max-width: 1200px;
   margin: 0 auto;
 }
+.admin-preview-settings {
+  margin-top: 26px;
+}
+.admin-settings-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.admin-settings-heading h2 {
+  font-size: 16px;
+  margin: 0;
+}
+.admin-settings-heading p {
+  font-size: 12px;
+  margin-bottom: 0;
+}
+.preview-settings-values {
+  display: flex;
+  gap: 32px;
+  flex-wrap: wrap;
+  margin-bottom: 0;
+}
+.preview-settings-values dt {
+  font-size: 11px;
+  color: var(--muted);
+}
+.preview-settings-values dd {
+  margin: 5px 0 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
 .admin-access {
   display: inline-flex;
   align-items: center;

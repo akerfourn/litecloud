@@ -1,4 +1,5 @@
 docs/*.md
 docs/third-party-mfa-licenses.txt
+docs/third-party-preview-licenses.txt
 Cargo.lock
 package-lock.json

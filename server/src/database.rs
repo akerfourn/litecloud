@@ -142,7 +142,7 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
         transaction.commit()?;
-    } else if version > 4 {
+    } else if version > 5 {
         return Err(AppError::bad_request(
             "Version de base SQLite non prise en charge.",
         ));
@@ -160,6 +160,11 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
     if version < 4 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/004_folder_sizes.sql"))?;
+        transaction.commit()?;
+    }
+    if version < 5 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(include_str!("../migrations/005_preview_settings.sql"))?;
         transaction.commit()?;
     }
     Ok(connection)

@@ -237,6 +237,27 @@ pub async fn usage(state: &AppState, user: &User) -> Result<u64> {
 }
 
 pub fn conditions(headers: &HeaderMap, entry: Option<&Entry>) -> Result<()> {
+    match_condition(headers, entry)?;
+    if let Some(value) = headers.get("if-none-match") {
+        let value = value
+            .to_str()
+            .map_err(|_| AppError::bad_request("If-None-Match invalide."))?;
+        if entry.is_some_and(|entry| {
+            value == "*"
+                || value
+                    .split(',')
+                    .any(|part| part.trim() == format!("\"{}\"", entry.etag))
+        }) {
+            return Err(AppError::new(
+                StatusCode::PRECONDITION_FAILED,
+                "Le fichier existe déjà.",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn match_condition(headers: &HeaderMap, entry: Option<&Entry>) -> Result<()> {
     if let Some(value) = headers.get("if-match") {
         let value = value
             .to_str()
@@ -251,22 +272,6 @@ pub fn conditions(headers: &HeaderMap, entry: Option<&Entry>) -> Result<()> {
             return Err(AppError::new(
                 StatusCode::PRECONDITION_FAILED,
                 "Le fichier a changé. Actualisez avant de réessayer.",
-            ));
-        }
-    }
-    if let Some(value) = headers.get("if-none-match") {
-        let value = value
-            .to_str()
-            .map_err(|_| AppError::bad_request("If-None-Match invalide."))?;
-        if entry.is_some_and(|entry| {
-            value == "*"
-                || value
-                    .split(',')
-                    .any(|part| part.trim() == format!("\"{}\"", entry.etag))
-        }) {
-            return Err(AppError::new(
-                StatusCode::PRECONDITION_FAILED,
-                "Le fichier existe déjà.",
             ));
         }
     }
@@ -288,6 +293,7 @@ pub async fn download(
     })?;
     let guard = Arc::new(state.mutations.clone().lock_owned().await);
     let entry = inspect_guarded(state, user, path, &guard).await?;
+    match_condition(headers, Some(&entry))?;
     if entry.disk.is_directory && !head {
         return Err(AppError::new(
             StatusCode::CONFLICT,

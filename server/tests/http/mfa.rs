@@ -1,6 +1,107 @@
 use super::*;
 use totp_rs::{Builder, Secret};
 
+async fn preview_settings(f: &Fixture, cookie: &str, input: Value) -> Response {
+    f.send(
+        "PATCH",
+        "/api/v1/admin/preview-settings",
+        cookie,
+        &[
+            ("origin", ORIGIN),
+            ("x-litecloud-request", "1"),
+            ("content-type", "application/json"),
+        ],
+        input.to_string(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn test_preview_settings_should_require_admin_mfa_and_keep_limits_available_to_signed_in_users()
+ {
+    let f = Fixture::new(100000).await;
+    let mut alice = f.login("alice").await;
+    let bob = f.login("bob").await;
+    let input =
+        json!({"image_auto_bytes": 0, "pdf_auto_bytes": 5242880, "text_auto_bytes": 524288});
+    assert_eq!(
+        f.send("GET", "/api/v1/preview-settings", "", &[], "")
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let defaults = json_body(
+        f.send("GET", "/api/v1/preview-settings", &bob, &[], "")
+            .await,
+    )
+    .await;
+    assert_eq!(
+        defaults,
+        json!({"image_auto_bytes": 20971520, "pdf_auto_bytes": 10485760, "text_auto_bytes": 1048576})
+    );
+    assert_eq!(
+        preview_settings(&f, &bob, input.clone()).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    promote(&f).await;
+    assert_eq!(
+        preview_settings(&f, &alice, input.clone()).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    enroll(&f, &mut alice).await;
+    let token = f.token(&alice).await;
+    assert_eq!(
+        preview_settings(&f, &token, input.clone()).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        f.send(
+            "PATCH",
+            "/api/v1/admin/preview-settings",
+            &alice,
+            &[("content-type", "application/json")],
+            input.to_string()
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    let saved = preview_settings(&f, &alice, input.clone()).await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    assert_eq!(json_body(saved).await, input);
+    assert_eq!(
+        json_body(
+            f.send("GET", "/api/v1/preview-settings", &bob, &[], "")
+                .await
+        )
+        .await,
+        input
+    );
+    let invalid = json!({"image_auto_bytes": 104857601, "pdf_auto_bytes": 0, "text_auto_bytes": 0});
+    assert_eq!(
+        preview_settings(&f, &alice, invalid).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        preview_settings(
+            &f,
+            &alice,
+            json!({"image_auto_bytes": -1, "pdf_auto_bytes": 0, "text_auto_bytes": 0})
+        )
+        .await
+        .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        json_body(
+            f.send("GET", "/api/v1/preview-settings", &bob, &[], "")
+                .await
+        )
+        .await,
+        input
+    );
+}
+
 fn otp(secret: &str, now: i64) -> String {
     Builder::new()
         .with_secret(Secret::try_from_base32(secret).expect("base32 seed"))

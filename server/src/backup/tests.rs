@@ -60,6 +60,7 @@ async fn test_backup_should_restore_mfa_key_and_admin_but_revoke_pending_authent
     let id = user.id.clone();
     state.db.call(move |db| {
         db.execute("UPDATE users SET is_admin = 1 WHERE id = ?1", [&id])?;
+        db.execute("UPDATE preview_settings SET image_auto_bytes = 0, pdf_auto_bytes = 1234567 WHERE id = 1", [])?;
         db.execute("INSERT INTO totp_credentials(user_id, secret) VALUES (?1, ?2)", rusqlite::params![id, stored])?;
         db.execute("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ('pending-session', ?1, 2000000000)", [&id])?;
         db.execute("INSERT INTO login_challenges(token_hash, user_id, expires_at) VALUES ('pending-mfa', ?1, 2000000000)", [&id])?;
@@ -82,6 +83,18 @@ async fn test_backup_should_restore_mfa_key_and_admin_but_revoke_pending_authent
         [], |row| Ok((row.get(0)?, row.get(1)?)),
     )?)).await.unwrap();
     assert_eq!(values, (1, 0));
+    let preview: (i64, i64) = restored
+        .db
+        .call(|db| {
+            Ok(db.query_row(
+                "SELECT image_auto_bytes, pdf_auto_bytes FROM preview_settings WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(preview, (0, 1234567));
     drop(restored);
     std::fs::remove_file(source.join(".mfa-key")).unwrap();
     let incomplete = directory.path().join("mfa-incomplete");

@@ -20,6 +20,63 @@ use zeroize::Zeroizing;
 
 const ORIGIN: &str = "http://127.0.0.1:5173";
 const PASSWORD: &str = "fixture-password-1234";
+
+#[tokio::test]
+async fn test_range_download_should_reject_a_stale_if_match_before_returning_any_file_bytes() {
+    let fixture = Fixture::new(100000).await;
+    let cookie = fixture.login("alice").await;
+    let created = fixture
+        .send(
+            "PUT",
+            "/api/v1/content?path=notes.txt",
+            &cookie,
+            &[("origin", ORIGIN), ("x-litecloud-request", "1")],
+            "original",
+        )
+        .await;
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let original = json_body(created).await;
+    let etag = format!("\"{}\"", original["etag"].as_str().unwrap());
+    let range = fixture
+        .send(
+            "GET",
+            "/api/v1/content?path=notes.txt",
+            &cookie,
+            &[("if-match", &etag), ("range", "bytes=0-2")],
+            "",
+        )
+        .await;
+    assert_eq!(range.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(bytes(range).await, b"ori");
+    assert_eq!(
+        fixture
+            .send(
+                "PUT",
+                "/api/v1/content?path=notes.txt",
+                &cookie,
+                &[("origin", ORIGIN), ("x-litecloud-request", "1")],
+                "replacement"
+            )
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    let stale = fixture
+        .send(
+            "GET",
+            "/api/v1/content?path=notes.txt",
+            &cookie,
+            &[("if-match", &etag), ("range", "bytes=3-6")],
+            "",
+        )
+        .await;
+    assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+    assert!(
+        String::from_utf8(bytes(stale).await)
+            .unwrap()
+            .contains("Le fichier a changé")
+    );
+}
 #[path = "http/mfa.rs"]
 mod mfa;
 struct Fixture {

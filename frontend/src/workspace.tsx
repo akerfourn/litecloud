@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import type { User } from './api';
 import { Brand, Icon } from './icons';
 import { QuotaMeter } from './quota-meter';
+import { useServerVersion } from './server-version';
 
 export type WorkspaceView = 'files' | 'trash' | 'security' | 'admin';
 interface WorkspaceProps {
@@ -44,6 +45,7 @@ export function Workspace({
   onLogout,
   children,
 }: WorkspaceProps) {
+  const version = useServerVersion();
   function files() {
     onView('files');
   }
@@ -101,6 +103,7 @@ export function Workspace({
             <span />
             Votre petit cloud personnel.
           </p>
+          <span className="server-version">{version}</span>
         </div>
       </aside>
       <div className="workspace-body">
@@ -127,6 +130,7 @@ export function Workspace({
         <main className="workspace-main">{children}</main>
         <footer className="workspace-footer">
           <Brand />
+          <span className="server-version">{version}</span>
           <span>Vos fichiers. Votre espace.</span>
         </footer>
       </div>

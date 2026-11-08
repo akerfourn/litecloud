@@ -14,6 +14,10 @@ const paths = {
   grip: 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
   search: 'M10.5 3a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15ZM16 16l5 5',
   chevron: 'm9 5 7 7-7 7',
+  'chevron-left': 'm15 5-7 7 7 7',
+  'more-vertical':
+    'M11 5a1 1 0 1 0 2 0 1 1 0 0 0-2 0Zm0 7a1 1 0 1 0 2 0 1 1 0 0 0-2 0Zm0 7a1 1 0 1 0 2 0 1 1 0 0 0-2 0Z',
+  minus: 'M5 12h14',
   back: 'm10 5-7 7 7 7M3 12h18',
   download: 'M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5',
   close: 'm6 6 12 12M6 18 18 6',

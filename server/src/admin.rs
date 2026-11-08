@@ -14,7 +14,7 @@ use axum::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-fn require_admin(db: &Connection, identity: &auth::Identity, now: i64) -> Result<()> {
+pub(crate) fn require_admin(db: &Connection, identity: &auth::Identity, now: i64) -> Result<()> {
     let allowed: bool = db.query_row(
         "SELECT EXISTS(SELECT 1 FROM users u JOIN sessions s ON s.user_id = u.id
          JOIN totp_credentials t ON t.user_id = u.id WHERE u.id = ?1 AND s.token_hash = ?2

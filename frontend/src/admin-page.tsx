@@ -4,6 +4,7 @@ import { useAdminAccounts, type AdminAccount } from './admin-accounts';
 import { AdminAccountRow } from './admin-account-row';
 import { AdminQuotaDialog } from './admin-quota-dialog';
 import './admin.css';
+import { AdminPreviewSettings } from './admin-preview-settings';
 
 export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => void }) {
   const { accounts, usage, loading, refreshing, error, refresh, updateQuota } = useAdminAccounts();
@@ -108,6 +109,7 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
         conserve les fichiers existants.
       </p>
       {dialog}
+      <AdminPreviewSettings />
     </section>
   );
 }

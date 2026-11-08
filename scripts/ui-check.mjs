@@ -28,10 +28,11 @@ let vite = null;
 if (development) {
   const { createServer: createViteServer } = await import('vite');
   const { default: preact } = await import('@preact/preset-vite');
+  const { pdfAssets } = await import('../frontend/pdf-assets.mjs');
   vite = await createViteServer({
     root: join(root, 'frontend'),
     configFile: false,
-    plugins: [preact({ prefreshEnabled: false })],
+    plugins: [preact({ prefreshEnabled: false }), ...pdfAssets()],
     html: { cspNonce: nonce },
     server: { middlewareMode: true, hmr: false },
     logLevel: 'error',
@@ -53,6 +54,45 @@ const profile = mkdtempSync(join(cache, 'ui-browser-'));
 const modified = 1791230400;
 const text =
   'Mon petit cloud\n\nUn espace pour les souvenirs et les projets.\n<script>window.fixtureExecuted=true</script>\n';
+function fixturePdf() {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>',
+  ];
+  for (let index = 0; index < 3; index++)
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Resources << /Font << /F1 6 0 R >> >> /Contents ${index + 7} 0 R >>`,
+    );
+  objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  for (let index = 0; index < 3; index++) {
+    const content = `BT /F1 18 Tf 30 440 Td (LiteCloud PDF - page ${index + 1}) Tj ET`;
+    objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  }
+  const padding = 'x'.repeat(1500000);
+  objects.push(`<< /Length ${padding.length} >>\nstream\n${padding}\nendstream`);
+  let result = '%PDF-1.7\n';
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(Buffer.byteLength(result));
+    result += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(result);
+  result += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1)) result += `${String(offset).padStart(10, '0')} 00000 n \n`;
+  result += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(result);
+}
+const pdfBytes = fixturePdf();
+const pdfRequests = [];
+const codeText =
+  'export function greeting(name: string): string {\n  return `<script>${name}</script>`;\n}\n';
+const imageBytes = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX2cAAAAASUVORK5CYII=',
+  'base64',
+);
+const imageRequests = [];
+const deletions = [];
+const previewSettings = { image_auto_bytes: 0, pdf_auto_bytes: 1048576, text_auto_bytes: 1048576 };
 const entries = [
   ['Documents', true, 0],
   ['Photos de famille', true, 0],
@@ -60,7 +100,7 @@ const entries = [
   ['Notes du jour.txt', false, Buffer.byteLength(text)],
   ['Au bord du lac.jpg', false, 2480412],
   ['Un dimanche ensemble.mp4', false, 18428000],
-  ['Les bonnes recettes.pdf', false, 328000],
+  ['Les bonnes recettes.pdf', false, pdfBytes.length],
 ].map(([name, directory, size], index) => ({
   id: index + 1,
   name,
@@ -153,7 +193,7 @@ function sessionUser() {
   };
 }
 const csp =
-  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
+  "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
 const server = createServer(async (request, response) => {
   let policy = csp;
   if (development) policy = csp.replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}'`);
@@ -165,6 +205,33 @@ const server = createServer(async (request, response) => {
   function json(data, status = 200) {
     response.writeHead(status, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify(data));
+  }
+  if (url.pathname === '/api/v1/server') {
+    json({ name: 'LiteCloud', version: '0.8.0' });
+    return;
+  }
+  if (url.pathname === '/api/v1/preview-settings') {
+    json(previewSettings);
+    return;
+  }
+  if (url.pathname === '/api/v1/admin/preview-settings' && request.method === 'PATCH') {
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    Object.assign(previewSettings, JSON.parse(raw));
+    json(previewSettings);
+    return;
+  }
+  if (url.pathname === '/api/v1/trash' && request.method === 'POST') {
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const { path } = JSON.parse(raw);
+    const index = entries.findIndex((entry) => entry.path === path);
+    assert(index >= 0 && request.headers['if-match'] === `"${entries[index].etag}"`);
+    entries.splice(index, 1);
+    deletions.push(path);
+    response.writeHead(204);
+    response.end();
+    return;
   }
   if (url.pathname === '/api/v1/auth/me') {
     json(sessionUser(), loggedIn ? 200 : 401);
@@ -324,6 +391,57 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === '/api/v1/content') {
+    if (url.searchParams.get('path')?.endsWith('Exemple.ts')) {
+      response.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        etag: '"fixture-code"',
+        'Content-Length': Buffer.byteLength(codeText),
+      });
+      response.end(codeText);
+      return;
+    }
+    if (url.searchParams.get('path') === 'Souvenir.png') {
+      imageRequests.push(url.pathname);
+      response.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        etag: '"fixture-image"',
+        'Content-Length': imageBytes.length,
+      });
+      response.end(imageBytes);
+      return;
+    }
+    if (url.searchParams.get('path') === 'Les bonnes recettes.pdf') {
+      const range = request.headers.range;
+      pdfRequests.push(range ?? 'full');
+      if (request.headers['if-match'] !== '"fixture-6"') {
+        response.writeHead(412);
+        response.end();
+        return;
+      }
+      const headers = {
+        'Content-Type': 'application/octet-stream',
+        etag: '"fixture-6"',
+        'Accept-Ranges': 'bytes',
+      };
+      if (range !== undefined) {
+        const match = /^bytes=(\d+)-(\d+)$/.exec(range);
+        assert(match !== null);
+        const start = Number(match[1]);
+        const end = Math.min(Number(match[2]), pdfBytes.length - 1);
+        response.writeHead(206, {
+          ...headers,
+          'Content-Range': `bytes ${start}-${end}/${pdfBytes.length}`,
+          'Content-Length': end - start + 1,
+        });
+        response.end(pdfBytes.subarray(start, end + 1));
+      } else {
+        response.writeHead(200, { ...headers, 'Content-Length': pdfBytes.length });
+        response.flushHeaders();
+        const timer = setTimeout(() => response.end(pdfBytes), 100);
+        response.on('close', () => clearTimeout(timer));
+      }
+      return;
+    }
     if (request.method === 'PUT') {
       const path = url.searchParams.get('path');
       let size = 0;
@@ -365,6 +483,8 @@ const server = createServer(async (request, response) => {
       {
         '.html': 'text/html',
         '.js': 'application/javascript',
+        '.mjs': 'application/javascript',
+        '.wasm': 'application/wasm',
         '.css': 'text/css',
         '.svg': 'image/svg+xml',
       }[extname(path)] ?? 'application/octet-stream';
@@ -405,6 +525,12 @@ let socket;
 let sequence = 0;
 const pending = new Map();
 const exceptions = [];
+let documentLoads = 0;
+async function reloadPage() {
+  const previous = documentLoads;
+  await command('Page.reload');
+  await until(() => documentLoads > previous, 'a new document after reload');
+}
 async function until(check, label) {
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
@@ -507,6 +633,7 @@ try {
   });
   socket.addEventListener('message', (event) => {
     const message = JSON.parse(event.data);
+    if (message.method === 'Page.domContentEventFired') documentLoads++;
     if (message.method === 'Runtime.exceptionThrown')
       exceptions.push(message.params.exceptionDetails.text);
     const request = pending.get(message.id);
@@ -543,6 +670,9 @@ try {
     'Admin code must stay unloaded for a session without 2FA',
   );
   await ready("document.querySelector('.storage-meter progress') !== null");
+  await ready(
+    "document.querySelector('.sidebar .server-version')?.textContent.includes('v0.8.0') === true",
+  );
   await screenshot('files-list.png');
   const initialSizeRequests = folderRequests.length;
   await ready(
@@ -674,7 +804,44 @@ try {
     'Preview text must never execute markup',
   );
   await screenshot('text-preview.png');
-  await evaluate("document.querySelector('.preview-header button').click()");
+  await evaluate("document.querySelector('.preview-previous').click()");
+  await ready(
+    "document.querySelector('#preview-title')?.textContent === 'Les bonnes recettes.pdf'",
+  );
+  assert.equal(pdfRequests.length, 0, 'large PDF content must wait for explicit approval');
+  assert(
+    !assetRequests.some((path) => path.includes('/pdf-preview')),
+    'the PDF viewer should stay lazy before approval',
+  );
+  await evaluate("document.querySelector('.preview-unavailable button').click()");
+  await ready("document.querySelector('.pdfViewer .page canvas') !== null");
+  assert(
+    pdfRequests.some((range) => range.startsWith('bytes=')),
+    'PDF.js should request ranges',
+  );
+  await ready("document.querySelector('.pdf-page-number').textContent.includes('3')");
+  await evaluate(`(() => {
+    const input = document.querySelector('.pdf-search input');
+    input.value = 'LiteCloud'; input.dispatchEvent(new Event('input', {bubbles: true}));
+  })()`);
+  await evaluate("document.querySelector('.pdf-search').requestSubmit()");
+  await ready("document.querySelector('.pdfViewer .textLayer .highlight') !== null");
+  const pdfWidth = await evaluate(
+    "document.querySelector('.pdfViewer .page').getBoundingClientRect().width",
+  );
+  await evaluate('document.querySelector(\'[aria-label="Agrandir le PDF"]\').click()');
+  await ready(
+    `document.querySelector('.pdfViewer .page').getBoundingClientRect().width > ${pdfWidth}`,
+  );
+  await evaluate(
+    "Array.from(document.querySelectorAll('.pdf-toolbar button')).find(button => button.textContent === 'Largeur').click()",
+  );
+  await screenshot('pdf-preview.png');
+  await evaluate(
+    "document.querySelector('.pdf-scroll-container').scrollTop = document.querySelector('.pdfViewer .page').offsetHeight + 20",
+  );
+  await ready('document.querySelector(\'.pdfViewer [data-page-number="2"] canvas\') !== null');
+  await evaluate("document.querySelector('.preview-close').click()");
   await ready("document.querySelector('.preview-dialog') === null");
   await evaluate(
     "Array.from(document.querySelectorAll('.page-heading button')).find(button => button.textContent.includes('Nouveau dossier')).click()",
@@ -1035,6 +1202,29 @@ try {
     mobile: false,
   });
   await screenshot('admin-desktop.png');
+  await ready(
+    '!document.querySelector(\'[aria-label="Modifier les réglages des aperçus"]\').disabled',
+  );
+  await evaluate(
+    'document.querySelector(\'[aria-label="Modifier les réglages des aperçus"]\').click()',
+  );
+  await ready("document.querySelector('#preview-settings-title') !== null");
+  await evaluate(`(() => {
+    const form = document.querySelector('#preview-settings-title').closest('form');
+    form.querySelector('[name=images]').value = '25';
+    form.querySelector('[name=pdf]').value = '2';
+    form.querySelector('[name=text]').value = '0.5';
+    form.requestSubmit();
+  })()`);
+  await ready(
+    "document.querySelector('#preview-settings-title') === null && document.querySelector('.admin-preview-settings').textContent.includes('enregistrés')",
+  );
+  assert.deepEqual(previewSettings, {
+    image_auto_bytes: 26214400,
+    pdf_auto_bytes: 2097152,
+    text_auto_bytes: 524288,
+  });
+  await screenshot('admin-preview-settings.png');
   assert.equal(
     await evaluate("document.querySelector('.admin-account').getBoundingClientRect().height < 105"),
     true,
@@ -1053,11 +1243,108 @@ try {
   await evaluate("document.querySelector('.admin-toolbar button').click()");
   await ready("document.querySelectorAll('.admin-usage progress').length === 3");
   assert.equal(maximumUsageRequests, 1);
-  await command('Page.reload');
+  await reloadPage();
   await ready("document.querySelectorAll('.admin-account').length === 3");
+  entries.push(
+    {
+      id: 80,
+      name: 'Exemple.ts',
+      path: 'Exemple.ts',
+      is_directory: false,
+      size: Buffer.byteLength(codeText),
+      modified,
+      etag: 'fixture-code',
+    },
+    {
+      id: 81,
+      name: 'Souvenir.png',
+      path: 'Souvenir.png',
+      is_directory: false,
+      size: 30 * 1024 * 1024,
+      modified,
+      etag: 'fixture-image',
+    },
+  );
   await evaluate(
     "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mes fichiers')).click()",
   );
+  await ready(
+    'document.querySelector(\'.file-card-open[title="Exemple.ts"]\') !== null && document.querySelector(\'.file-card-open[title="Souvenir.png"]\') !== null',
+  );
+  await evaluate(
+    "Array.from(document.querySelectorAll('.file-card-open')).find(button => button.title === 'Exemple.ts').click()",
+  );
+  await ready("document.querySelector('.preview-text .hljs-keyword') !== null");
+  assert.equal(
+    await evaluate("document.querySelector('.preview-text').textContent.includes('<script>')"),
+    true,
+  );
+  assert.equal(await evaluate('window.fixtureExecuted === undefined'), true);
+  await screenshot('code-preview.png');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.preview-dialog').getBoundingClientRect().width <= innerWidth",
+    ),
+    true,
+  );
+  await screenshot('code-preview-mobile.png');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await evaluate("document.querySelector('.preview-header summary').click()");
+  await evaluate("document.querySelector('.preview-header .danger-text').click()");
+  await ready("document.querySelector('#preview-delete-title') !== null");
+  assert.deepEqual(deletions, []);
+  await evaluate(
+    "document.querySelector('#preview-delete-title').closest('dialog').querySelector('button').click()",
+  );
+  await ready("document.querySelector('#preview-delete-title') === null");
+  await evaluate("document.querySelector('.preview-header summary').click()");
+  await evaluate(
+    "Array.from(document.querySelectorAll('.preview-header .action-menu button')).find(button => button.textContent.includes('Déplacer')).click()",
+  );
+  await ready("document.querySelector('.transfer-dialog[open]') !== null");
+  assert.equal(await evaluate("document.querySelector('.preview-dialog[open]') !== null"), true);
+  await evaluate(
+    'document.querySelector(\'.folder-tree-choice[title="Photos de famille"]\').click()',
+  );
+  await evaluate("document.querySelector('.transfer-dialog form').requestSubmit()");
+  await ready(
+    "document.querySelector('.preview-dialog') === null && document.querySelector('.transfer-dialog') === null",
+  );
+  assert(entries.some((entry) => entry.path === 'Photos de famille/Exemple.ts'));
+  await ready(
+    'document.querySelector(\'.file-card-open[title="Exemple.ts"]\') === null && document.querySelector(\'.file-card-open[title="Souvenir.png"]\') !== null',
+  );
+  await evaluate(
+    "Array.from(document.querySelectorAll('.file-card-open')).find(button => button.title === 'Souvenir.png').click()",
+  );
+  await ready("document.querySelector('.preview-unavailable button') !== null");
+  assert.equal(imageRequests.length, 0, 'an oversized image must not be fetched automatically');
+  await screenshot('large-image-preview.png');
+  await evaluate("document.querySelector('.preview-unavailable button').click()");
+  await ready("document.querySelector('.preview-image')?.naturalWidth > 0");
+  assert.equal(imageRequests.length, 1);
+  await evaluate("document.querySelector('.preview-header summary').click()");
+  await evaluate("document.querySelector('.preview-header .danger-text').click()");
+  await ready("document.querySelector('#preview-delete-title') !== null");
+  await evaluate(
+    "document.querySelector('#preview-delete-title').closest('dialog').querySelector('.primary').click()",
+  );
+  await ready(
+    "document.querySelector('#preview-delete-title') === null && document.querySelector('#preview-title')?.textContent !== 'Souvenir.png'",
+  );
+  assert.deepEqual(deletions, ['Souvenir.png']);
+  await evaluate("document.querySelector('.preview-close').click()");
   loggedIn = false;
   await command('Emulation.setDeviceMetricsOverride', {
     width: 1440,
@@ -1065,7 +1352,7 @@ try {
     deviceScaleFactor: 1,
     mobile: false,
   });
-  await command('Page.reload');
+  await reloadPage();
   await ready("document.querySelector('.login-form') !== null");
   await screenshot('login.png');
   await command('Emulation.setDeviceMetricsOverride', {
@@ -1098,6 +1385,19 @@ try {
   console.log(`UI checks passed. Fictional-data screenshots: ${output}`);
 } catch (error) {
   writeFileSync(join(output, 'browser.log'), stderr);
+  await screenshot('failure.png');
+  console.error(
+    'UI diagnostics:',
+    JSON.stringify({
+      exceptions,
+      state: await evaluate(`({
+    dialogs: Array.from(document.querySelectorAll('dialog[open]')).map(dialog => dialog.className),
+    source: document.querySelector('.file-drag-handle')?.draggable,
+    types: Array.from(window.fixtureDrag?.types ?? []),
+    targets: document.querySelectorAll('[data-drop-target=true]').length
+  })`),
+    }),
+  );
   throw error;
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {

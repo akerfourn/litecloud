@@ -1,5 +1,7 @@
 {
   "dependencies": {
+    "lowlight": "3.3.0",
+    "pdfjs-dist": "6.5.438",
     "preact": "11.1.1",
     "qrcode": "1.5.4"
   },
@@ -9,6 +11,7 @@
     "@types/qrcode": "1.5.6",
     "typescript": "6.0.3",
     "vite": "8.3.5",
+    "vite-plugin-static-copy": "4.1.1",
     "vitest": "5.1.0"
   },
   "name": "@litecloud/web",
@@ -20,5 +23,5 @@
     "typecheck": "tsc --noEmit"
   },
   "type": "module",
-  "version": "0.7.0"
+  "version": "0.8.0"
 }

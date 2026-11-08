@@ -2,10 +2,11 @@ import { HttpError, responseError, type FileEntry } from './api';
 import {
   contentUrl,
   extension,
-  IMAGE_PREVIEW_LIMIT,
   previewType,
+  IMAGE_PREVIEW_LIMIT,
   TEXT_PREVIEW_LIMIT,
 } from './file-types';
+import { MANUAL_IMAGE_LIMIT, MANUAL_TEXT_LIMIT } from './preview-policy';
 
 export interface ImagePreview {
   kind: 'image';
@@ -54,9 +55,13 @@ async function boundedBytes(response: Response, maximum: number): Promise<Uint8A
   return bytes;
 }
 
-export async function loadPreview(entry: FileEntry, signal: AbortSignal): Promise<PreviewContent> {
+export async function loadPreview(
+  entry: FileEntry,
+  signal: AbortSignal,
+  maximum?: number,
+): Promise<PreviewContent> {
   const kind = previewType(entry);
-  if (kind === null)
+  if (kind === null || kind === 'pdf')
     throw new HttpError(
       415,
       "L'aperçu n'est pas disponible pour ce fichier. Vous pouvez le télécharger.",
@@ -75,14 +80,17 @@ export async function loadPreview(entry: FileEntry, signal: AbortSignal): Promis
     await response.body?.cancel();
     throw new HttpError(412, 'Le fichier a changé. Actualisez le dossier avant de le rouvrir.');
   }
-  let maximum = TEXT_PREVIEW_LIMIT;
-  if (kind === 'image') maximum = IMAGE_PREVIEW_LIMIT;
+  let hardLimit = MANUAL_TEXT_LIMIT;
+  if (kind === 'image') hardLimit = MANUAL_IMAGE_LIMIT;
+  let automaticLimit = TEXT_PREVIEW_LIMIT;
+  if (kind === 'image') automaticLimit = IMAGE_PREVIEW_LIMIT;
+  const limit = Math.min(maximum ?? automaticLimit, hardLimit);
   const declared = response.headers.get('content-length');
-  if (declared !== null && Number(declared) > maximum) {
+  if (declared !== null && Number(declared) > limit) {
     await response.body?.cancel();
     throw new HttpError(413, "Ce fichier dépasse la limite de l'aperçu.");
   }
-  const bytes = await boundedBytes(response, maximum);
+  const bytes = await boundedBytes(response, limit);
   if (kind === 'image')
     return {
       kind,

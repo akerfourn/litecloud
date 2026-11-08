@@ -7,3 +7,5 @@ package-lock.json identify the dependencies used to build this package.
 
 Notices for the new MFA dependencies are included in
 third-party-mfa-licenses.txt and in /usr/share/litecloud/web/licenses/.
+Preview dependency notices are included in third-party-preview-licenses.txt.
+PDF.js resource licenses are distributed alongside its fonts and codecs.

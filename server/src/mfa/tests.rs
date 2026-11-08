@@ -78,6 +78,6 @@ fn test_database_should_upgrade_v2_without_granting_admin_or_mfa_to_old_sessions
     assert_eq!(
         db.pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
             .unwrap(),
-        4
+        5
     );
 }

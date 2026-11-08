@@ -14,6 +14,7 @@ import { useFileDrop } from './use-file-drop';
 import { useFileMove } from './use-file-move';
 import { TransferDialog } from './transfer-dialog';
 import { parentPath } from './file-transfer';
+import { galleryNeighbor } from './preview-policy';
 
 interface BrowserProps {
   revision: number;
@@ -59,6 +60,7 @@ export function FileBrowser({
     setRefresh((value) => value + 1);
   }
   function changed() {
+    setInspected(null);
     reload();
     onChanged();
   }
@@ -86,6 +88,13 @@ export function FileBrowser({
   }
   function closePreview() {
     setInspected(null);
+  }
+  function previewDeleted(entry: FileEntry) {
+    const neighbor = galleryNeighbor(filtered, entry, 1) ?? galleryNeighbor(filtered, entry, -1);
+    setEntries((entries) => entries.filter((item) => item.id !== entry.id));
+    reload();
+    onChanged();
+    setInspected(neighbor);
   }
   async function remove(entry: FileEntry) {
     setBusy(true);
@@ -138,7 +147,11 @@ export function FileBrowser({
       <FilePreview
         key={`${inspected.id}:${inspected.etag}`}
         entry={inspected}
+        entries={filtered}
         onClose={closePreview}
+        onNavigate={setInspected}
+        onAction={setAction}
+        onDeleted={previewDeleted}
       />
     );
   let dragOverlay = null;

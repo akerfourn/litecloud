@@ -1,6 +1,7 @@
 import type { FileEntry } from './api';
 import type { IconName } from './icons';
 import { hasSize } from './folder-sizes';
+import { textLanguage } from './text-languages';
 
 export type FileKind = 'folder' | 'image' | 'document' | 'video' | 'audio' | 'archive' | 'other';
 export type FileCategory = 'all' | Exclude<FileKind, 'folder'>;
@@ -9,6 +10,7 @@ export type FileView = 'list' | 'grid';
 
 export const IMAGE_PREVIEW_LIMIT = 20 * 1024 * 1024;
 export const TEXT_PREVIEW_LIMIT = 1024 * 1024;
+export const PDF_PREVIEW_LIMIT = 10 * 1024 * 1024;
 const images = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'gif', 'bmp']);
 const texts = new Set(['txt', 'md', 'csv', 'json', 'yaml', 'yml', 'toml', 'log', 'ini', 'xml']);
 const documents = new Set([
@@ -36,7 +38,7 @@ export function fileKind(entry: Pick<FileEntry, 'name' | 'is_directory'>): FileK
   if (entry.is_directory) return 'folder';
   const suffix = extension(entry.name);
   if (images.has(suffix)) return 'image';
-  if (documents.has(suffix)) return 'document';
+  if (documents.has(suffix) || textLanguage(entry.name) !== null) return 'document';
   if (['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v'].includes(suffix)) return 'video';
   if (['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac'].includes(suffix)) return 'audio';
   if (['zip', '7z', 'gz', 'tar', 'rar', 'bz2', 'xz'].includes(suffix)) return 'archive';
@@ -48,11 +50,12 @@ export function fileIcon(kind: FileKind): IconName {
   return kind;
 }
 
-export function previewType(entry: FileEntry): 'image' | 'text' | null {
+export function previewType(entry: FileEntry): 'image' | 'text' | 'pdf' | null {
   if (entry.is_directory || !Number.isFinite(entry.size) || entry.size < 0) return null;
   const suffix = extension(entry.name);
-  if (images.has(suffix) && entry.size <= IMAGE_PREVIEW_LIMIT) return 'image';
-  if (texts.has(suffix) && entry.size <= TEXT_PREVIEW_LIMIT) return 'text';
+  if (images.has(suffix)) return 'image';
+  if (suffix === 'pdf') return 'pdf';
+  if (textLanguage(entry.name) !== null) return 'text';
   return null;
 }
 
