@@ -7,6 +7,12 @@ vertical propose les actions habituelles. Une mise à la corbeille demande
 confirmation, puis passe au fichier voisin. Déplacer, copier ou renommer
 réutilise les dialogues existants.
 
+Depuis 0.8.1, la fenêtre et les chevrons gardent leur position pendant la
+navigation, y compris sur écran tactile. Un indicateur reste visible pendant le
+téléchargement et le décodage de l'image. Passer au fichier suivant annule le
+chargement précédent ; aucune photo voisine n'est préchargée. L'accord pour un
+aperçu volontaire reste propre à chaque fichier.
+
 ## Chargement automatique ou volontaire
 
 Dans Administration, la section Aperçus automatiques affiche les seuils en

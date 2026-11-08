@@ -145,7 +145,6 @@ export function FileBrowser({
   if (inspected !== null)
     preview = (
       <FilePreview
-        key={`${inspected.id}:${inspected.etag}`}
         entry={inspected}
         entries={filtered}
         onClose={closePreview}

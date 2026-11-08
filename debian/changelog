@@ -1,3 +1,13 @@
+litecloud (0.8.1-1) unstable; urgency=medium
+
+  * Keep preview arrows stationary during pointer and touch presses.
+  * Preserve the preview dialog and keyboard focus while switching files.
+  * Stabilize the preview area across image sizes, loading and errors.
+  * Display loading until image decoding finishes and cancel skipped requests.
+  * Keep manual preview approval and errors isolated to the selected file.
+
+ -- LiteCloud local packaging <root@localhost>  Sun, 08 Nov 2026 12:30:00 +0000
+
 litecloud (0.8.0-1) unstable; urgency=medium
 
   * Show the running server version in the web interface.

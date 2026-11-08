@@ -91,6 +91,8 @@ const imageBytes = Buffer.from(
   'base64',
 );
 const imageRequests = [];
+const galleryFixtures = new Map();
+const galleryRequests = [];
 const videoBytes = readFileSync(join(root, 'scripts', 'fixtures', 'preview.mp4'));
 function fixtureAudio() {
   const samples = 20 * 8000;
@@ -243,7 +245,7 @@ const server = createServer(async (request, response) => {
     response.end(JSON.stringify(data));
   }
   if (url.pathname === '/api/v1/server') {
-    json({ name: 'LiteCloud', version: '0.8.0' });
+    json({ name: 'LiteCloud', version: '0.8.1' });
     return;
   }
   if (url.pathname === '/api/v1/preview-settings') {
@@ -467,6 +469,27 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === '/api/v1/content') {
+    const path = url.searchParams.get('path');
+    const gallery = galleryFixtures.get(path);
+    if (gallery !== undefined) {
+      const pending = { path, aborted: false, finish: () => undefined };
+      galleryRequests.push(pending);
+      response.once('close', () => {
+        pending.aborted = !response.writableEnded;
+      });
+      response.writeHead(200, {
+        'Content-Type': 'application/octet-stream',
+        etag: `"${gallery.entry.etag}"`,
+        'Content-Length': gallery.bytes.length,
+      });
+      if (gallery.delayed) {
+        response.write(gallery.bytes.subarray(0, 8));
+        pending.finish = () => {
+          if (!response.destroyed) response.end(gallery.bytes.subarray(8));
+        };
+      } else response.end(gallery.bytes);
+      return;
+    }
     if (url.searchParams.get('path')?.endsWith('Exemple.ts')) {
       response.writeHead(200, {
         'Content-Type': 'application/octet-stream',
@@ -641,6 +664,194 @@ async function evaluate(expression, userGesture = false) {
 async function ready(expression) {
   return until(() => evaluate(expression), expression);
 }
+async function clickPreviewArrow(selector) {
+  const bounds = await evaluate(`(() => {
+    const rect = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  })()`);
+  const pointer = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 4 };
+  await command('Input.dispatchMouseEvent', { type: 'mouseMoved', ...pointer });
+  await command('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    ...pointer,
+    button: 'left',
+    clickCount: 1,
+  });
+  const pressedY = await evaluate(
+    `document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().y`,
+  );
+  assert(Math.abs(pressedY - bounds.y) < 1, 'A gallery arrow must not move away on pointer press');
+  await command('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    ...pointer,
+    button: 'left',
+    clickCount: 1,
+  });
+}
+async function galleryArrowBounds() {
+  return evaluate(`Array.from(document.querySelectorAll('.preview-stage > button')).map(button => {
+    const rect = button.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+  })`);
+}
+async function checkGalleryNavigation() {
+  const pictures = await evaluate(`(() => {
+    return [[600, 900], [900, 400]].map(([width, height]) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = width; canvas.height = height;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#d3e1df'; context.fillRect(0, 0, width, height);
+      context.fillStyle = '#608c7c'; context.fillRect(0, height / 2, width, height / 2);
+      context.fillStyle = '#eef1e4'; context.beginPath();
+      context.arc(width / 2, height / 3, 80, 0, Math.PI * 2); context.fill();
+      return canvas.toDataURL('image/png').split(',')[1];
+    });
+  })()`);
+  const portrait = Buffer.from(pictures[0], 'base64');
+  const landscape = Buffer.from(pictures[1], 'base64');
+  const names = [
+    'Galerie 01 - Portrait.png',
+    'Galerie 02 - Une photo dont le chargement reste en attente avec un nom très long.png',
+    'Galerie 03 - Paysage.png',
+    'Galerie 04 - Grande image.png',
+    'Galerie 05 - Image illisible.png',
+  ];
+  for (const [index, name] of names.entries()) {
+    const bytes = [portrait, portrait, landscape, portrait, Buffer.from('invalid image')][index];
+    const entry = {
+      id: 501 + index,
+      name,
+      path: name,
+      is_directory: false,
+      modified,
+      etag: `gallery-${index}`,
+      size: bytes.length,
+    };
+    if (index >= 3) entry.size = 30 * 1024 * 1024;
+    entries.push(entry);
+    galleryFixtures.set(name, { entry, bytes, delayed: index === 1 });
+  }
+  await reloadPage();
+  await ready(`document.querySelector('.file-card-open[title="${names[0]}"]') !== null`);
+  await evaluate(`document.querySelector('.file-card-open[title="${names[0]}"]').click()`);
+  await ready("document.querySelector('.preview-image[data-ready=true]')?.naturalHeight === 900");
+  await evaluate(`Promise.all(document.querySelector('.preview-dialog').getAnimations()
+    .map(animation => animation.finished))`);
+  const bounds = await galleryArrowBounds();
+  await evaluate("window.fixtureGalleryDialog = document.querySelector('.preview-dialog')");
+  await screenshot('gallery-portrait.png', '.preview-dialog');
+  await clickPreviewArrow('.preview-next');
+  await until(
+    () => galleryRequests.some((request) => request.path === names[1]),
+    'slow image request',
+  );
+  await ready("document.querySelector('.preview-loading[role=status]') !== null");
+  const abandoned = galleryRequests.find((request) => request.path === names[1]);
+  assert.equal(await evaluate("document.querySelector('.preview-unavailable') === null"), true);
+  assert.deepEqual(
+    await galleryArrowBounds(),
+    bounds,
+    'Loading and a long title must not move the arrows',
+  );
+  assert.equal(await evaluate("document.activeElement.matches('.preview-next')"), true);
+  await screenshot('gallery-loading.png', '.preview-dialog');
+  await clickPreviewArrow('.preview-next');
+  await ready("document.querySelector('.preview-image[data-ready=true]')?.naturalWidth === 900");
+  await until(() => abandoned.aborted, 'abandoned image download cancellation');
+  abandoned.finish();
+  assert.equal(await evaluate("document.querySelector('.preview-image').alt"), names[2]);
+  assert.deepEqual(
+    await galleryArrowBounds(),
+    bounds,
+    'Portrait and landscape must share stable controls',
+  );
+  assert.equal(
+    await evaluate("window.fixtureGalleryDialog === document.querySelector('.preview-dialog')"),
+    true,
+  );
+  await clickPreviewArrow('.preview-next');
+  await ready("document.querySelector('.preview-unavailable button') !== null");
+  assert(
+    !galleryRequests.some((request) => request.path === names[3]),
+    'Large images must still wait for approval',
+  );
+  await evaluate("document.querySelector('.preview-unavailable button').click()");
+  await ready("document.querySelector('.preview-image[data-ready=true]') !== null");
+  await clickPreviewArrow('.preview-next');
+  await ready("document.querySelector('.preview-unavailable button') !== null");
+  assert(
+    !galleryRequests.some((request) => request.path === names[4]),
+    'Approval must not carry over to the next image',
+  );
+  await evaluate("document.querySelector('.preview-unavailable button').click()");
+  await ready("document.querySelector('.preview-content [role=alert]') !== null");
+  assert.deepEqual(await galleryArrowBounds(), bounds, 'An image error must not move the arrows');
+  await evaluate(`document.querySelector('.preview-dialog').dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))`);
+  await ready(
+    `document.querySelector('#preview-title')?.textContent === ${JSON.stringify(names[3])}`,
+  );
+  await ready("document.querySelector('.preview-unavailable button') !== null");
+  await clickPreviewArrow('.preview-previous');
+  await ready("document.querySelector('.preview-image[data-ready=true]')?.naturalWidth === 900");
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await command('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  const mobileBounds = await galleryArrowBounds();
+  assert(mobileBounds.every((button) => button.width >= 40 && button.height >= 44));
+  const previous = mobileBounds[0];
+  const touchPoints = [{ x: previous.x + previous.width / 2, y: previous.y + previous.height / 4 }];
+  await command('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+  assert.deepEqual(
+    await galleryArrowBounds(),
+    mobileBounds,
+    'Touch press must not move the arrows',
+  );
+  await command('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await ready(
+    `document.querySelector('#preview-title')?.textContent === ${JSON.stringify(names[1])}`,
+  );
+  await ready("document.querySelector('.preview-loading') !== null");
+  assert.deepEqual(
+    await galleryArrowBounds(),
+    mobileBounds,
+    'Mobile loading must preserve the arrow positions',
+  );
+  await screenshot('gallery-loading-mobile.png', '.preview-dialog');
+  await clickPreviewArrow('.preview-previous');
+  await ready("document.querySelector('.preview-image[data-ready=true]')?.naturalHeight === 900");
+  await screenshot('gallery-portrait-mobile.png', '.preview-dialog');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 844,
+    height: 390,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  assert.equal(
+    await evaluate(`(() => {
+    const image = document.querySelector('.preview-image').getBoundingClientRect();
+    const content = document.querySelector('.preview-content').getBoundingClientRect();
+    return image.top >= content.top && image.bottom <= content.bottom
+      && document.querySelector('.preview-footer').getBoundingClientRect().bottom <= innerHeight;
+  })()`),
+    true,
+    'The image and controls must fit a short viewport',
+  );
+  await screenshot('gallery-landscape-mobile.png', '.preview-dialog');
+  await evaluate("document.querySelector('.preview-close').click()");
+  await until(
+    () =>
+      galleryRequests
+        .filter((request) => request.path === names[1])
+        .every((request) => request.aborted),
+    'all skipped image requests to be cancelled',
+  );
+  await command('Emulation.setTouchEmulationEnabled', { enabled: false });
+}
 async function screenshot(name, selector) {
   const metrics = await command('Page.getLayoutMetrics');
   let clip = {
@@ -754,7 +965,7 @@ try {
   );
   await ready("document.querySelector('.storage-meter progress') !== null");
   await ready(
-    "document.querySelector('.workspace-sidebar .server-version')?.textContent.includes('v0.8.0') === true",
+    "document.querySelector('.workspace-sidebar .server-version')?.textContent.includes('v0.8.1') === true",
   );
   await screenshot('files-list.png');
   const initialSizeRequests = folderRequests.length;
@@ -887,9 +1098,19 @@ try {
     'Preview text must never execute markup',
   );
   await screenshot('text-preview.png');
-  await evaluate("document.querySelector('.preview-previous').click()");
+  await evaluate(`(() => {
+    window.fixturePreviewDialog = document.querySelector('.preview-dialog');
+    window.fixturePreviewNext = document.querySelector('.preview-next');
+  })()`);
+  await clickPreviewArrow('.preview-previous');
   await ready(
     "document.querySelector('#preview-title')?.textContent === 'Les bonnes recettes.pdf'",
+  );
+  assert.equal(
+    await evaluate(`window.fixturePreviewDialog === document.querySelector('.preview-dialog')
+      && window.fixturePreviewNext === document.querySelector('.preview-next')`),
+    true,
+    'Gallery navigation must preserve the dialog and its controls',
   );
   assert.equal(pdfRequests.length, 0, 'large PDF content must wait for explicit approval');
   assert(
@@ -1629,6 +1850,7 @@ try {
     'media playback should work under the production CSP',
   );
   await evaluate("document.querySelector('.preview-close').click()");
+  await checkGalleryNavigation();
   loggedIn = false;
   await command('Emulation.setDeviceMetricsOverride', {
     width: 1440,

@@ -19,8 +19,50 @@ const MediaViewer = lazy(() => import('./media-preview'));
 function PreviewLoading() {
   return (
     <div className="preview-loading" role="status">
-      <span className="spinner" />
-      Préparation de l’aperçu…
+      <span className="spinner" aria-hidden="true" />
+      Chargement de l’aperçu…
+    </div>
+  );
+}
+
+interface PreviewImageProps {
+  blob: Blob;
+  name: string;
+  onLoad: (event: Event) => void;
+  onError: () => void;
+}
+
+function PreviewImage({ blob, name, onLoad, onError }: PreviewImageProps) {
+  const [url, setUrl] = useState('');
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const url = URL.createObjectURL(blob);
+    setReady(false);
+    setUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
+  function loaded(event: Event) {
+    onLoad(event);
+    setReady(true);
+  }
+  let image = null;
+  if (url !== '')
+    image = (
+      <img
+        className="preview-image"
+        src={url}
+        alt={name}
+        data-ready={ready}
+        onLoad={loaded}
+        onError={onError}
+      />
+    );
+  let loading = null;
+  if (!ready) loading = <PreviewLoading />;
+  return (
+    <div className="preview-image-frame" aria-busy={!ready}>
+      {image}
+      {loading}
     </div>
   );
 }
@@ -30,21 +72,15 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
   const { settings, error: settingsError } = usePreviewSettings();
   const [manual, setManual] = useState(false);
   const [content, setContent] = useState<PreviewContent | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
   const [largePixels, setLargePixels] = useState(false);
   const kind = previewType(entry);
   const isMedia = kind === 'audio' || kind === 'video';
+  const isBuffered = kind === 'image' || kind === 'text';
   const enabled = manual || canAutoPreview(entry, settings);
   useEffect(() => {
-    if (!enabled) {
-      setLoading(false);
-      return;
-    }
-    if (kind === null || kind === 'pdf' || isMedia || content !== null) return;
+    if (!enabled || !isBuffered || content !== null) return;
     const controller = new AbortController();
-    setLoading(true);
     setError('');
     let maximum = MANUAL_TEXT_LIMIT;
     if (kind === 'image') maximum = MANUAL_IMAGE_LIMIT;
@@ -62,18 +98,9 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
       })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) setError(errorMessage(reason));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, [entry, enabled, manual, settings]);
-  useEffect(() => {
-    if (content?.kind !== 'image') return;
-    const url = URL.createObjectURL(content.blob);
-    setImageUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [content]);
   function open() {
     setManual(true);
     setLargePixels(false);
@@ -104,7 +131,7 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
       </p>
     );
   if (
-    loading ||
+    (enabled && isBuffered && content === null) ||
     (kind !== null && !isMedia && settings === null && settingsError === '' && !manual)
   )
     return <PreviewLoading />;
@@ -126,12 +153,11 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
         <TextViewer name={entry.name} text={content.text} />
       </Suspense>
     );
-  if (imageUrl !== '' && !largePixels)
+  if (content?.kind === 'image' && !largePixels)
     return (
-      <img
-        className="preview-image"
-        src={imageUrl}
-        alt={entry.name}
+      <PreviewImage
+        blob={content.blob}
+        name={entry.name}
         onLoad={validateImage}
         onError={imageError}
       />

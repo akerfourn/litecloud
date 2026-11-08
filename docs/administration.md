@@ -62,7 +62,7 @@ redémarre automatiquement un service précédemment actif :
 
 ```sh
 sudo systemctl start litecloud
-sudo apt install ./litecloud_0.8.0-1_amd64.deb
+sudo apt install ./litecloud_0.8.1-1_amd64.deb
 sudo systemctl status litecloud
 ```
 

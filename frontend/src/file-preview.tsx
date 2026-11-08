@@ -83,7 +83,9 @@ export function FilePreview({
       >
         <div className="preview-header">
           <div>
-            <h2 id="preview-title">{entry.name}</h2>
+            <h2 id="preview-title" title={entry.name}>
+              {entry.name}
+            </h2>
             <span className="muted">
               {formatSize(entry.size)} ·{' '}
               {new Date(entry.modified * 1000).toLocaleDateString('fr-FR')}
@@ -117,7 +119,7 @@ export function FilePreview({
             <Icon name="chevron-left" />
           </button>
           <div className="preview-content">
-            <PreviewContentView entry={entry} />
+            <PreviewContentView key={`${entry.id}:${entry.path}:${entry.etag}`} entry={entry} />
           </div>
           <button
             className="icon-button preview-next"
