@@ -91,6 +91,26 @@ const imageBytes = Buffer.from(
   'base64',
 );
 const imageRequests = [];
+const videoBytes = readFileSync(join(root, 'scripts', 'fixtures', 'preview.mp4'));
+function fixtureAudio() {
+  const samples = 20 * 8000;
+  const wav = Buffer.alloc(44 + samples, 128);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + samples, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24);
+  wav.writeUInt32LE(8000, 28);
+  wav.writeUInt16LE(1, 32);
+  wav.writeUInt16LE(8, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(samples, 40);
+  return wav;
+}
+const audioBytes = fixtureAudio();
+const mediaRequests = [];
 const deletions = [];
 const previewSettings = { image_auto_bytes: 0, pdf_auto_bytes: 1048576, text_auto_bytes: 1048576 };
 const entries = [
@@ -192,11 +212,11 @@ function sessionUser() {
     can_admin: mfaEnabled,
   };
 }
-const csp =
-  "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'";
+const csp = readFileSync(join(root, 'server', 'src', 'security-policy.txt'), 'utf8').trim();
 const server = createServer(async (request, response) => {
   let policy = csp;
-  if (development) policy = csp.replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}'`);
+  if (development)
+    policy = csp.replace("style-src 'self'", `style-src 'self' 'nonce-${nonce}' 'report-sample'`);
   response.setHeader('Content-Security-Policy', policy);
   response.setHeader('X-Content-Type-Options', 'nosniff');
   const url = new URL(request.url, 'http://127.0.0.1');
@@ -390,6 +410,51 @@ const server = createServer(async (request, response) => {
     response.end();
     return;
   }
+  if (url.pathname === '/api/v1/media') {
+    const path = url.searchParams.get('path');
+    const entry = entries.find((item) => item.path === path);
+    mediaRequests.push({ path, method: request.method, range: request.headers.range });
+    if (entry === undefined || url.searchParams.get('etag') !== entry.etag) {
+      json({ error: 'Le fichier a changé.' }, 412);
+      return;
+    }
+    let data = videoBytes;
+    let type = 'video/mp4';
+    if (path.endsWith('.wav')) {
+      data = audioBytes;
+      type = 'audio/wav';
+    } else if (path.endsWith('.mkv')) {
+      data = Buffer.from('not a supported media file');
+      type = 'video/x-matroska';
+    }
+    const headers = {
+      'Content-Type': type,
+      'Content-Disposition': 'inline',
+      'Accept-Ranges': 'bytes',
+      etag: `"${entry.etag}"`,
+    };
+    if (request.method === 'HEAD') {
+      response.writeHead(200, { ...headers, 'Content-Length': data.length });
+      response.end();
+      return;
+    }
+    const match = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
+    if (match !== null) {
+      const start = Number(match[1]);
+      let end = data.length - 1;
+      if (match[2] !== '') end = Math.min(end, Number(match[2]));
+      response.writeHead(206, {
+        ...headers,
+        'Content-Range': `bytes ${start}-${end}/${data.length}`,
+        'Content-Length': end - start + 1,
+      });
+      response.end(data.subarray(start, end + 1));
+    } else {
+      response.writeHead(200, { ...headers, 'Content-Length': data.length });
+      response.end(data);
+    }
+    return;
+  }
   if (url.pathname === '/api/v1/content') {
     if (url.searchParams.get('path')?.endsWith('Exemple.ts')) {
       response.writeHead(200, {
@@ -551,11 +616,12 @@ function command(method, params = {}) {
     socket.send(JSON.stringify({ id, method, params }));
   });
 }
-async function evaluate(expression) {
+async function evaluate(expression, userGesture = false) {
   const result = await command('Runtime.evaluate', {
     expression,
     returnByValue: true,
     awaitPromise: true,
+    userGesture,
   });
   if (result.exceptionDetails !== undefined)
     throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
@@ -645,6 +711,12 @@ try {
   });
   await command('Page.enable');
   await command('Runtime.enable');
+  await command('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.fixtureCsp = []; document.addEventListener('securitypolicyviolation', event => {
+      window.fixtureCsp.push({ directive: event.violatedDirective, blocked: event.blockedURI,
+        source: event.sourceFile, line: event.lineNumber, sample: event.sample });
+    });`,
+  });
   await command('Emulation.setEmulatedMedia', {
     features: [
       { name: 'prefers-reduced-motion', value: 'reduce' },
@@ -1344,6 +1416,161 @@ try {
     "document.querySelector('#preview-delete-title') === null && document.querySelector('#preview-title')?.textContent !== 'Souvenir.png'",
   );
   assert.deepEqual(deletions, ['Souvenir.png']);
+  await evaluate("document.querySelector('.preview-close').click()");
+  entries.push(
+    {
+      id: 90,
+      name: 'Soir tranquille.wav',
+      path: 'Soir tranquille.wav',
+      is_directory: false,
+      size: audioBytes.length,
+      modified,
+      etag: 'fixture-audio',
+    },
+    {
+      id: 91,
+      name: 'Ancien format.mkv',
+      path: 'Ancien format.mkv',
+      is_directory: false,
+      size: 25,
+      modified,
+      etag: 'fixture-unsupported',
+    },
+  );
+  await reloadPage();
+  await ready('document.querySelector(\'.file-card-open[title="Soir tranquille.wav"]\') !== null');
+  await evaluate('window.fixtureCsp = []');
+  await evaluate(
+    'document.querySelector(\'.file-card-open[title="Un dimanche ensemble.mp4"]\').click()',
+  );
+  await ready("document.querySelector('.preview-unavailable button')?.textContent === 'Lire'");
+  assert.equal(
+    mediaRequests.length,
+    0,
+    'opening a media preview must not request its bytes or metadata',
+  );
+  assert.equal(await evaluate("document.querySelector('video') === null"), true);
+  assert(
+    !assetRequests.some((path) => path.includes('/media-preview')),
+    'media code should load only after explicit playback',
+  );
+  await screenshot('video-before-playback.png');
+  await evaluate("document.querySelector('.preview-unavailable button').click()");
+  await ready("document.querySelector('.media-preview video')?.videoWidth === 640");
+  await evaluate(
+    `(async () => {
+    const video = document.querySelector('.media-preview video');
+    window.fixtureVideo = video;
+    video.muted = true;
+    await video.play();
+  })()`,
+    true,
+  );
+  await ready('window.fixtureVideo.currentTime > 0');
+  assert(
+    mediaRequests.some((request) => request.range?.startsWith('bytes=')),
+    'native playback should use HTTP ranges',
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('video-neutral-skin').shadowRoot.querySelector('media-fullscreen-button') !== null",
+    ),
+    true,
+  );
+  await screenshot('video-preview.png', '.preview-dialog');
+  await evaluate(
+    `window.fixtureVideo.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`,
+  );
+  assert.equal(
+    await evaluate("document.querySelector('#preview-title').textContent"),
+    'Un dimanche ensemble.mp4',
+    'player shortcuts must not navigate to another file',
+  );
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.preview-dialog').getBoundingClientRect().width <= innerWidth",
+    ),
+    true,
+  );
+  await screenshot('video-preview-mobile.png', '.preview-dialog');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await evaluate("document.querySelector('.preview-close').click()");
+  await ready(
+    "window.fixtureVideo.paused && window.fixtureVideo.getAttribute('src') === null && window.fixtureVideo.readyState === 0",
+  );
+  await evaluate(
+    'document.querySelector(\'.file-card-open[title="Soir tranquille.wav"]\').click()',
+  );
+  await ready("document.querySelector('.preview-unavailable button')?.textContent === 'Lire'");
+  assert(
+    !mediaRequests.some((request) => request.path === 'Soir tranquille.wav'),
+    'audio must also wait for explicit playback',
+  );
+  await evaluate("document.querySelector('.preview-unavailable button').click()");
+  await ready("document.querySelector('.media-preview audio')?.duration === 20");
+  await evaluate(
+    `(async () => {
+    const audio = document.querySelector('.media-preview audio');
+    window.fixtureAudio = audio;
+    audio.muted = true;
+    await audio.play();
+    audio.pause();
+    audio.currentTime = 10;
+    audio.playbackRate = 1.5;
+  })()`,
+    true,
+  );
+  await ready('window.fixtureAudio.currentTime >= 10 && !window.fixtureAudio.seeking');
+  await screenshot('audio-preview.png', '.preview-dialog');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.media-player-host').scrollWidth <= document.querySelector('.media-player-host').clientWidth",
+    ),
+    true,
+  );
+  await screenshot('audio-preview-mobile.png', '.preview-dialog');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await evaluate("document.querySelector('.preview-close').click()");
+  await ready(
+    "window.fixtureAudio.paused && window.fixtureAudio.getAttribute('src') === null && window.fixtureAudio.readyState === 0",
+  );
+  await evaluate('document.querySelector(\'.file-card-open[title="Ancien format.mkv"]\').click()');
+  await ready("document.querySelector('.preview-unavailable button') !== null");
+  await evaluate("document.querySelector('.preview-unavailable button').click()");
+  await ready(
+    "document.querySelector('.media-preview [role=alert]')?.textContent.includes('codec') === true",
+  );
+  assert.equal(
+    await evaluate("document.querySelector('.preview-footer a[download]') !== null"),
+    true,
+  );
+  assert.deepEqual(
+    await evaluate('window.fixtureCsp'),
+    [],
+    'media playback should work under the production CSP',
+  );
   await evaluate("document.querySelector('.preview-close').click()");
   loggedIn = false;
   await command('Emulation.setDeviceMetricsOverride', {

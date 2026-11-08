@@ -77,6 +77,8 @@ async fn test_range_download_should_reject_a_stale_if_match_before_returning_any
             .contains("Le fichier a changé")
     );
 }
+#[path = "http/media.rs"]
+mod media;
 #[path = "http/mfa.rs"]
 mod mfa;
 struct Fixture {

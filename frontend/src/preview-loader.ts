@@ -61,7 +61,7 @@ export async function loadPreview(
   maximum?: number,
 ): Promise<PreviewContent> {
   const kind = previewType(entry);
-  if (kind === null || kind === 'pdf')
+  if (kind !== 'image' && kind !== 'text')
     throw new HttpError(
       415,
       "L'aperçu n'est pas disponible pour ce fichier. Vous pouvez le télécharger.",

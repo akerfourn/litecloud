@@ -14,6 +14,7 @@ import { FileSymbol } from './file-symbol';
 
 const PdfViewer = lazy(() => import('./pdf-preview'));
 const TextViewer = lazy(() => import('./text-preview'));
+const MediaViewer = lazy(() => import('./media-preview'));
 
 function PreviewLoading() {
   return (
@@ -34,13 +35,14 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
   const [imageUrl, setImageUrl] = useState('');
   const [largePixels, setLargePixels] = useState(false);
   const kind = previewType(entry);
+  const isMedia = kind === 'audio' || kind === 'video';
   const enabled = manual || canAutoPreview(entry, settings);
   useEffect(() => {
     if (!enabled) {
       setLoading(false);
       return;
     }
-    if (kind === null || kind === 'pdf' || content !== null) return;
+    if (kind === null || kind === 'pdf' || isMedia || content !== null) return;
     const controller = new AbortController();
     setLoading(true);
     setError('');
@@ -101,8 +103,17 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
         {error}
       </p>
     );
-  if (loading || (kind !== null && settings === null && settingsError === '' && !manual))
+  if (
+    loading ||
+    (kind !== null && !isMedia && settings === null && settingsError === '' && !manual)
+  )
     return <PreviewLoading />;
+  if (manual && (kind === 'audio' || kind === 'video'))
+    return (
+      <Suspense fallback={<PreviewLoading />}>
+        <MediaViewer entry={entry} kind={kind} />
+      </Suspense>
+    );
   if (enabled && kind === 'pdf')
     return (
       <Suspense fallback={<PreviewLoading />}>
@@ -129,15 +140,20 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
   let description = 'Téléchargez ce fichier pour le consulter dans votre application habituelle.';
   if (canManualPreview(entry)) {
     description = 'Cet aperçu attend votre accord avant de charger le fichier.';
+    let buttonLabel = 'Afficher l’aperçu';
+    if (isMedia) {
+      description = 'La lecture commence à votre demande, directement depuis votre espace privé.';
+      buttonLabel = 'Lire';
+    }
     if (largePixels)
       description =
         'Cette image contient beaucoup de pixels. Vous pouvez choisir de l’afficher sur cet appareil.';
-    if (settingsError !== '')
+    if (settingsError !== '' && !isMedia)
       description =
         'Les réglages automatiques sont indisponibles. Vous pouvez ouvrir cet aperçu manuellement.';
     button = (
       <button className="primary" onClick={open}>
-        Afficher l’aperçu
+        {buttonLabel}
       </button>
     );
   }

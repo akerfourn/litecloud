@@ -27,6 +27,8 @@ l'ensemble de ses fonctionnalités.
   filtres locaux et version du serveur visible.
 - [Aperçus avec navigation et actions](docs/previews.md), seuils automatiques
   configurables par les admins, lecteur PDF.js et coloration du code en worker.
+- Lecture audio et vidéo à la demande avec Video.js et accès HTTP par portions,
+  sans réencodage serveur.
 - Déplacement par glisser-déposer sur un dossier ou le fil d'Ariane, avec
   poignée dédiée au survol ou au focus clavier en vue liste, confirmation et
   choix de destination dans une arborescence chargée à la demande. Sélecteur de

@@ -6,6 +6,8 @@ litecloud (0.8.0-1) unstable; urgency=medium
   * Integrate the PDF.js viewer with continuous scrolling and HTTP ranges.
   * Display source text with safe, worker-based syntax highlighting.
   * Require matching file versions for conditional and ranged downloads.
+  * Add on-demand Video.js audio and video playback without server transcoding.
+  * Protect media ranges with browser authentication and pinned file versions.
 
  -- LiteCloud local packaging <root@localhost>  Sun, 08 Nov 2026 08:00:00 +0000
 

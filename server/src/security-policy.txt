@@ -1,0 +1,1 @@
+default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'sha256-PbfLgFhtMIK34HBZHnBgjlprY2JWgUyFJC2UTVSMIKQ=' 'sha256-wMWywP4oD7M3MPJrCTXT/qIrEodBE+KXIgZo+N4zqb8='; img-src 'self' blob:; media-src 'self'; connect-src 'self'; font-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'

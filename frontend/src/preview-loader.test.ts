@@ -14,6 +14,15 @@ const entry: FileEntry = {
 };
 afterEach(() => vi.unstubAllGlobals());
 
+it('keeps streaming media out of the buffered image and text loader', async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal('fetch', fetcher);
+  await expect(
+    loadPreview({ ...entry, name: 'film.mp4', path: 'film.mp4' }, new AbortController().signal),
+  ).rejects.toMatchObject({ status: 415 });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 it('returns text as text and never interprets markup', async () => {
   const fetcher = vi
     .fn()

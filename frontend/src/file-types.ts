@@ -12,6 +12,8 @@ export const IMAGE_PREVIEW_LIMIT = 20 * 1024 * 1024;
 export const TEXT_PREVIEW_LIMIT = 1024 * 1024;
 export const PDF_PREVIEW_LIMIT = 10 * 1024 * 1024;
 const images = new Set(['jpg', 'jpeg', 'png', 'webp', 'avif', 'gif', 'bmp']);
+const videos = new Set(['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v', 'ogv']);
+const audios = new Set(['mp3', 'wav', 'ogg', 'oga', 'opus', 'flac', 'm4a', 'aac', 'weba']);
 const texts = new Set(['txt', 'md', 'csv', 'json', 'yaml', 'yml', 'toml', 'log', 'ini', 'xml']);
 const documents = new Set([
   ...texts,
@@ -39,8 +41,8 @@ export function fileKind(entry: Pick<FileEntry, 'name' | 'is_directory'>): FileK
   const suffix = extension(entry.name);
   if (images.has(suffix)) return 'image';
   if (documents.has(suffix) || textLanguage(entry.name) !== null) return 'document';
-  if (['mp4', 'webm', 'mov', 'mkv', 'avi', 'm4v'].includes(suffix)) return 'video';
-  if (['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac'].includes(suffix)) return 'audio';
+  if (videos.has(suffix)) return 'video';
+  if (audios.has(suffix)) return 'audio';
   if (['zip', '7z', 'gz', 'tar', 'rar', 'bz2', 'xz'].includes(suffix)) return 'archive';
   return 'other';
 }
@@ -50,12 +52,14 @@ export function fileIcon(kind: FileKind): IconName {
   return kind;
 }
 
-export function previewType(entry: FileEntry): 'image' | 'text' | 'pdf' | null {
+export function previewType(entry: FileEntry): 'image' | 'text' | 'pdf' | 'audio' | 'video' | null {
   if (entry.is_directory || !Number.isFinite(entry.size) || entry.size < 0) return null;
   const suffix = extension(entry.name);
   if (images.has(suffix)) return 'image';
   if (suffix === 'pdf') return 'pdf';
   if (textLanguage(entry.name) !== null) return 'text';
+  if (videos.has(suffix)) return 'video';
+  if (audios.has(suffix)) return 'audio';
   return null;
 }
 
@@ -92,4 +96,8 @@ export function visibleEntries(
 
 export function contentUrl(path: string): string {
   return `/api/v1/content?path=${encodeURIComponent(path)}`;
+}
+
+export function mediaUrl(entry: Pick<FileEntry, 'path' | 'etag'>): string {
+  return `/api/v1/media?path=${encodeURIComponent(entry.path)}&etag=${encodeURIComponent(entry.etag)}`;
 }

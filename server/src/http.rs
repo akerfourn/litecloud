@@ -41,6 +41,7 @@ pub fn app(state: AppState) -> Router {
         )
         .route("/v1/folder-sizes", get(native::folder_sizes))
         .route("/v1/content", get(native::get).put(native::put))
+        .route("/v1/media", get(crate::media::get))
         .route("/v1/directories", post(native::directory))
         .route("/v1/move", post(native::move_entry))
         .route("/v1/copy", post(native::copy_entry))
@@ -131,7 +132,11 @@ async fn security_headers(State(state): State<AppState>, request: Request, next:
         "permissions-policy",
         HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
     );
-    headers.insert("content-security-policy", HeaderValue::from_static("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; font-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"));
+    // Only the two pinned Video.js component styles are allowed inline by hash.
+    headers.insert(
+        "content-security-policy",
+        HeaderValue::from_static(include_str!("security-policy.txt").trim()),
+    );
     headers.insert(
         "cache-control",
         HeaderValue::from_static(if asset {

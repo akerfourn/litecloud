@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { FileEntry } from './api';
-import { contentUrl, IMAGE_PREVIEW_LIMIT, previewType, visibleEntries } from './file-types';
+import {
+  contentUrl,
+  IMAGE_PREVIEW_LIMIT,
+  mediaUrl,
+  previewType,
+  visibleEntries,
+} from './file-types';
 
 function file(name: string, properties: Partial<FileEntry> = {}): FileEntry {
   return {
@@ -46,11 +52,16 @@ describe('local file organization', () => {
     for (const name of ['page.html', 'drawing.svg', 'script.js', 'main.rs'])
       expect(previewType(file(name))).toBe('text');
     expect(previewType(file('document.pdf'))).toBe('pdf');
+    expect(previewType(file('film.MP4'))).toBe('video');
+    expect(previewType(file('voice.opus'))).toBe('audio');
     expect(previewType(file('archive.zip'))).toBeNull();
     expect(previewType(file('photo.png', { size: IMAGE_PREVIEW_LIMIT + 1 }))).toBe('image');
     expect(previewType(file('photo.png', { size: -1 }))).toBeNull();
     expect(previewType(file('folder.txt', { is_directory: true }))).toBeNull();
     expect(contentUrl('été/a&b.txt')).toBe('/api/v1/content?path=%C3%A9t%C3%A9%2Fa%26b.txt');
+    expect(mediaUrl({ path: 'été/a&b.mp4', etag: 'abc123' })).toBe(
+      '/api/v1/media?path=%C3%A9t%C3%A9%2Fa%26b.mp4&etag=abc123',
+    );
   });
   it('sorts known folder sizes before pending totals, including empty folders', () => {
     const entries = [

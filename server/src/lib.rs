@@ -11,6 +11,7 @@ mod files;
 mod folder_sizes;
 mod http;
 mod maintenance;
+mod media;
 mod mfa;
 mod migration;
 mod native;

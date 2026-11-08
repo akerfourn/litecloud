@@ -51,3 +51,13 @@ it('navigates the supplied visible order, skips folders and stops at both ends',
   expect(galleryNeighbor(entries, second, 1)).toBeNull();
   expect(galleryNeighbor(entries, file('absent'), 1)).toBeNull();
 });
+
+it('requires explicit playback for every audio and video regardless of size or settings', () => {
+  for (const name of ['film.mp4', 'song.mp3', 'recording.webm', 'voice.opus']) {
+    for (const size of [100, 10 * 1024 ** 3]) {
+      expect(canAutoPreview(file(name, size), settings)).toBe(false);
+      expect(canAutoPreview(file(name, size), null)).toBe(false);
+      expect(canManualPreview(file(name, size))).toBe(true);
+    }
+  }
+});

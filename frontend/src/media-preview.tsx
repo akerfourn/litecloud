@@ -1,0 +1,144 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import '@videojs/html/video/player';
+import '@videojs/html/video/neutral-skin';
+import '@videojs/html/audio/player';
+import '@videojs/html/audio/neutral-skin';
+import '@videojs/html/i18n/locales/fr';
+import globalStylesUrl from '@videojs/html/global.css?url';
+import { registerIcons } from '@videojs/html/icons';
+import { airPlayExitIcon, spinnerIcon } from '@videojs/html/icons/neutral';
+import { errorMessage, HttpError, responseError, type FileEntry } from './api';
+import { mediaUrl } from './file-types';
+import { FileSymbol } from './file-symbol';
+import './media-preview.css';
+
+interface MediaPreviewProps {
+  entry: FileEntry;
+  kind: 'audio' | 'video';
+}
+
+function installMediaStyles(): void {
+  // Video.js normally injects this stylesheet inline; serve it from our origin for the CSP.
+  if (document.getElementById('__media-styles') !== null) return;
+  // These trusted, packaged SVGs contain inline animation CSS; keep their static paths.
+  function staticIcon(svg: string): string {
+    return svg.replace(/<style[^>]*>[\s\S]*?<\/style>/g, '').replace(/\sstyle="[^"]*"/g, '');
+  }
+  registerIcons('neutral', {
+    'airplay-exit': staticIcon(airPlayExitIcon),
+    spinner: staticIcon(spinnerIcon),
+  });
+  const stylesheet = document.createElement('link');
+  stylesheet.id = '__media-styles';
+  stylesheet.rel = 'stylesheet';
+  stylesheet.href = globalStylesUrl;
+  document.head.append(stylesheet);
+}
+
+export default function MediaPreview({ entry, kind }: MediaPreviewProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    const container = host.current;
+    if (container === null) return;
+    const controller = new AbortController();
+    let media: HTMLAudioElement | HTMLVideoElement | null = null;
+    function loaded() {
+      setLoading(false);
+    }
+    function playing() {
+      setNotice('');
+    }
+    function failed() {
+      setLoading(false);
+      let message =
+        'Le navigateur ne peut pas lire ce format ou ce codec. Vous pouvez télécharger le fichier.';
+      if (media?.error?.code === MediaError.MEDIA_ERR_NETWORK)
+        message = 'La lecture a été interrompue. Vérifiez la connexion ou rouvrez le fichier.';
+      setError(message);
+    }
+    async function load(container: HTMLDivElement) {
+      const source = mediaUrl(entry);
+      const response = await fetch(source, {
+        method: 'HEAD',
+        credentials: 'same-origin',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+      });
+      if (response.status === 401) window.dispatchEvent(new Event('litecloud-session-expired'));
+      if (response.status === 412)
+        throw new HttpError(412, 'Le fichier a changé. Actualisez le dossier avant de le rouvrir.');
+      if (!response.ok) throw new HttpError(response.status, responseError(null, response.status));
+      if (controller.signal.aborted) return;
+      installMediaStyles();
+      const player = document.createElement(`${kind}-player`);
+      const skin = document.createElement(`${kind}-neutral-skin`);
+      const locale = document.createElement('media-i18n');
+      locale.lang = 'fr';
+      player.setAttribute('aria-label', entry.name);
+      media = document.createElement(kind);
+      media.preload = 'metadata';
+      media.disableRemotePlayback = true;
+      media.setAttribute('aria-label', entry.name);
+      if (media instanceof HTMLVideoElement) media.playsInline = true;
+      media.addEventListener('loadedmetadata', loaded);
+      media.addEventListener('playing', playing);
+      media.addEventListener('error', failed);
+      skin.append(media);
+      player.append(skin);
+      locale.append(player);
+      container.append(locale);
+      media.src = source;
+      try {
+        await media.play();
+      } catch (reason: unknown) {
+        if (controller.signal.aborted) return;
+        if (reason instanceof DOMException && reason.name === 'NotAllowedError')
+          setNotice('Appuyez sur le bouton de lecture du lecteur pour commencer.');
+        else if (!(reason instanceof DOMException && reason.name === 'AbortError')) failed();
+      }
+    }
+    void load(container).catch((reason: unknown) => {
+      if (controller.signal.aborted) return;
+      setLoading(false);
+      setError(errorMessage(reason));
+    });
+    return () => {
+      controller.abort();
+      if (media !== null) {
+        media.removeEventListener('loadedmetadata', loaded);
+        media.removeEventListener('playing', playing);
+        media.removeEventListener('error', failed);
+        media.pause();
+        media.removeAttribute('src');
+        media.load();
+      }
+      container.replaceChildren();
+    };
+  }, [entry, kind]);
+  let artwork = null;
+  if (kind === 'audio')
+    artwork = (
+      <div className="audio-artwork">
+        <FileSymbol entry={entry} large />
+        <span>{entry.name}</span>
+      </div>
+    );
+  let feedback = null;
+  if (loading) feedback = <p role="status">Chargement du média…</p>;
+  if (notice !== '') feedback = <p role="status">{notice}</p>;
+  if (error !== '')
+    feedback = (
+      <p className="error" role="alert">
+        {error}
+      </p>
+    );
+  return (
+    <section className="media-preview" data-kind={kind} aria-label="Lecteur multimédia">
+      {artwork}
+      <div className="media-player-host" ref={host} />
+      {feedback}
+    </section>
+  );
+}

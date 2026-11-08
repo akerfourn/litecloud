@@ -19,7 +19,7 @@ export function canManualPreview(entry: FileEntry): boolean {
   const kind = previewType(entry);
   if (kind === 'image') return entry.size <= MANUAL_IMAGE_LIMIT;
   if (kind === 'text') return entry.size <= MANUAL_TEXT_LIMIT;
-  return kind === 'pdf';
+  return kind === 'pdf' || kind === 'audio' || kind === 'video';
 }
 
 export function galleryNeighbor(

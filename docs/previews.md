@@ -75,11 +75,54 @@ limiter le DOM et le travail de coloration. Le document complet reste disponible
 au téléchargement. Les workers sont arrêtés en changeant de fichier ou de
 partie. Aucun fichier voisin n'est téléchargé pour préparer la galerie.
 
+## Audio et vidéo
+
+La lecture audio et vidéo demande toujours un clic sur **Lire**, quelle que soit
+la taille du fichier ou les seuils automatiques. Avant ce clic, aucun contenu ni
+métadonnée du média n'est demandé et le lecteur n'est pas chargé.
+
+Le lecteur utilise les composants HTML et les interfaces Neutral de
+[Video.js](https://videojs.org/), avec commandes traduites en français. Les
+contrôles, le déplacement dans le média, la vitesse et le plein écran vidéo
+s'appuient sur la bibliothèque et sur le décodeur natif du navigateur.
+
+Après le clic, une requête HEAD vérifie la session et la version du fichier. Le
+navigateur lit ensuite directement `/api/v1/media`, avec les cookies de session
+habituels et les requêtes HTTP Range. Le paramètre `etag` fixe la version sur
+chaque requête ; il ne constitue pas une autorisation d'accès. Les jetons
+d'application et les URL sans session navigateur valide ne permettent pas de
+lire les médias. Seuls les types audio et vidéo de la liste autorisée sont
+servis par cette route ; les téléchargements ordinaires gardent leurs en-têtes.
+
+Le serveur transmet les octets sans lire le média entier en RAM, le convertir ou
+générer des miniatures. Le navigateur décide de la quantité mise en tampon et
+peut télécharger intégralement les petits fichiers. La fermeture ou le
+changement de fichier arrête le lecteur et retire sa source. Les raccourcis du
+lecteur ne déclenchent pas la navigation entre fichiers.
+
+Les conteneurs proposés sont MP4/M4V, WebM, MOV, OGV, MKV et AVI pour la vidéo,
+ainsi que MP3, WAV, Ogg/Opus, FLAC, M4A, AAC et WebM audio. Leur présence dans
+l'interface ne garantit pas la prise en charge des codecs qu'ils contiennent. Un
+format non lisible affiche une explication et reste téléchargeable. Il n'y a ni
+transcodage ni adaptation automatique du débit.
+
+Le lecteur et ses traductions sont servis localement, sans service externe ni
+module de mesure d'audience. La diffusion vers un appareil distant est
+désactivée : elle demanderait un mécanisme d'accès distinct pour cet appareil.
+Les styles globaux Video.js sont servis par une feuille du même site. La CSP
+autorise par empreinte seulement les deux feuilles statiques internes des
+composants poster et miniature ; aucun style inline arbitraire n'est autorisé.
+Le contrôle `test:scripts` vérifie ces empreintes lors des mises à jour de la
+bibliothèque. Les deux icônes contenant des styles d'animation inline gardent
+leur dessin statique. Les navigateurs récents utilisent les feuilles de style
+construites des composants pour leur interface interne.
+
 ## Dépendances et déploiement
 
-PDF.js 6.5.438 et Lowlight 3.3.0 sont des dépendances frontend verrouillées. Le
-premier fournit le lecteur et ses décodeurs, le second un arbre de jetons qui
-évite d'insérer du HTML pour la coloration. Vite Static Copy 4.1.1 est une
+PDF.js 6.5.438, Lowlight 3.3.0 et Video.js HTML 10.3.0 sont des dépendances
+frontend verrouillées. Le premier fournit le lecteur et ses décodeurs, le second
+un arbre de jetons qui évite d'insérer du HTML pour la coloration, et Video.js
+les commandes des lecteurs audio et vidéo. Vite Static Copy 4.1.1 est une
 dépendance de développement pour servir et copier les ressources PDF.js sans
 CDN. Les workers, polices, CMaps, profils et codecs sont servis localement. Les
 bibliothèques lourdes ne sont chargées qu'en ouvrant le lecteur concerné. Les
@@ -87,9 +130,9 @@ licences sont fournies dans `licenses/previews.txt`, dans la documentation du
 paquet et auprès des ressources spécifiques à PDF.js.
 
 La CSP autorise les workers du même site, les polices locales ou en mémoire et
-WebAssembly pour les codecs PDF. Elle n'autorise ni scripts inline, ni
-évaluation JavaScript arbitraire, ni CDN. Les contenus utilisateur continuent à
-être servis comme téléchargements, sans iframe ni objet HTML actif.
+WebAssembly pour les codecs PDF, ainsi que les médias du même site. Elle
+n'autorise ni scripts inline, ni évaluation JavaScript arbitraire, ni CDN. Les
+aperçus affichent les contenus sans iframe ni objet HTML actif.
 
 La première ouverture en 0.8.0 applique le schéma SQLite 5, qui conserve les
 seuils. Les sauvegardes natives les conservent. Avant installation, sauvegarder

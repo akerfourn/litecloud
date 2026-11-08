@@ -56,7 +56,7 @@ export function FilePreview({
     if (
       event.target instanceof Element &&
       event.target.closest(
-        'input, textarea, select, .pdf-preview, .text-preview, .file-actions[open]',
+        'input, textarea, select, .pdf-preview, .text-preview, .media-preview, .file-actions[open]',
       ) !== null
     )
       return;
