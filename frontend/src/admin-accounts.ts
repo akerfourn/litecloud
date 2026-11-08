@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api, errorMessage, HttpError } from './api';
+import { api, errorMessage, HttpError, type StorageSnapshot } from './api';
 
 export interface AdminAccount {
   username: string;
@@ -9,9 +9,12 @@ export interface AdminAccount {
   two_factor_enabled: boolean;
 }
 
-export interface AdminUsage {
-  used: number | null;
+export interface AdminUsage extends StorageSnapshot {
   failed: boolean;
+}
+
+interface AccountResponse extends AdminAccount {
+  usage: StorageSnapshot;
 }
 
 interface AdminAccountsState {
@@ -35,50 +38,50 @@ export function useAdminAccounts(): AdminAccountsState {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setLoading(true);
-    setRefreshing(true);
-    setError('');
-    setUsage(new Map());
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = 2000;
+    let inFlight = false;
 
     async function load() {
-      const users = await api<AdminAccount[]>('/admin/users', { signal });
-      if (signal.aborted) return;
-      setAccounts(users);
-      setLoading(false);
-      for (const user of users) {
-        await new Promise((resolve) => setTimeout(resolve, 200));
+      if (signal.aborted || document.hidden || inFlight) return;
+      inFlight = true;
+      setRefreshing(true);
+      try {
+        const users = await api<AccountResponse[]>('/admin/users', { signal });
         if (signal.aborted) return;
-        let result: AdminUsage = { used: null, failed: true };
-        try {
-          const measured = await api<{ used: number }>(
-            `/admin/users/${encodeURIComponent(user.username)}/usage`,
-            { signal },
-          );
-          result = { used: measured.used, failed: false };
-        } catch (reason: unknown) {
-          if (signal.aborted) return;
-          if (reason instanceof HttpError && (reason.status === 401 || reason.status === 403))
-            throw reason;
+        setAccounts(users);
+        setUsage(new Map(users.map((user) => [user.username, { ...user.usage, failed: false }])));
+        setError('');
+        if (users.some((user) => user.usage.size_status !== 'ready')) {
+          timer = setTimeout(() => void load(), delay);
+          delay = Math.min(delay * 2, 10000);
         }
+      } catch (reason: unknown) {
         if (signal.aborted) return;
-        setUsage((previous) => {
-          const next = new Map(previous);
-          next.set(user.username, result);
-          return next;
-        });
-      }
-    }
-    void load()
-      .catch((reason: unknown) => {
-        if (!signal.aborted) setError(errorMessage(reason));
-      })
-      .finally(() => {
+        setError(errorMessage(reason));
+        if (reason instanceof HttpError && (reason.status === 401 || reason.status === 403)) {
+          setAccounts([]);
+          setUsage(new Map());
+        }
+      } finally {
+        inFlight = false;
         if (!signal.aborted) {
           setLoading(false);
           setRefreshing(false);
         }
-      });
-    return () => controller.abort();
+      }
+    }
+    function visibilityChanged() {
+      clearTimeout(timer);
+      if (!document.hidden) void load();
+    }
+    document.addEventListener('visibilitychange', visibilityChanged);
+    void load();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+    };
   }, [revision]);
 
   function refresh() {

@@ -186,11 +186,11 @@
   background: var(--line);
 }
 .admin-usage progress::-webkit-progress-value {
-  background: var(--green);
+  background: var(--usage-fill);
   border-radius: 99px;
 }
 .admin-usage progress::-moz-progress-bar {
-  background: var(--green);
+  background: var(--usage-fill);
   border-radius: 99px;
 }
 .admin-usage-detail {
@@ -205,14 +205,8 @@
   font-weight: 500;
   color: var(--text);
 }
-.admin-usage[data-full='true'] progress {
-  accent-color: var(--accent);
-}
-.admin-usage[data-full='true'] progress::-webkit-progress-value {
-  background: var(--accent);
-}
-.admin-usage[data-full='true'] progress::-moz-progress-bar {
-  background: var(--accent);
+.admin-usage[data-full='true'] .admin-usage-detail strong {
+  color: var(--accent);
 }
 .admin-users-table .admin-actions {
   padding-left: 0;

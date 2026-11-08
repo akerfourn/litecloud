@@ -17,9 +17,10 @@ ajoute ensuite le schéma 4 pour le
 sans rôle administrateur et sans 2FA jusqu'à leur configuration explicite. Les
 sessions existantes restent utilisables pour ces comptes.
 
-La version 0.8.0 applique le schéma 5 pour les seuils d'aperçu. Préserver la
-base et sa clé MFA avant cette mise à jour, y compris en venant de 0.7.x. Un
-binaire 0.7.x ne peut pas ouvrir une base au schéma 5.
+La version 0.8.0 applique les schémas 5 pour les seuils d'aperçu et 6 pour les
+[totaux de stockage persistants](storage-usage.md). Préserver la base et sa clé
+MFA avant cette mise à jour, y compris en venant de 0.7.x. Un binaire 0.7.x ne
+peut pas ouvrir une base au schéma 6.
 
 Préserver une sauvegarde récente des fichiers. Pour conserver aussi l'ancienne
 base avant cette migration, le script suivant sauvegarde **uniquement les
@@ -162,14 +163,19 @@ Un quota abaissé sous l'espace utilisé conserve tous les fichiers. Les nouvell
 opérations soumises au quota utilisent la nouvelle limite ; un transfert déjà
 engagé peut terminer avec celle qu'il avait obtenue.
 
-Les barres d'utilisation sont chargées progressivement, un compte à la fois,
-avec une courte pause entre les demandes et sans actualisation périodique. Le
-bouton **Actualiser** relance une mesure. Le calcul est celui des quotas
-existants : fichiers, corbeille, fragments et temporaires, y compris pour les
-comptes désactivés. Il parcourt les métadonnées, sans lire le contenu des
-fichiers. Le cache de 30 secondes est partagé avec l'affichage personnel, et les
-calculs d'affichage sont sérialisés côté serveur. Un échec de mesure reste
-signalé comme indisponible ; il n'est pas présenté comme une occupation nulle.
+Les totaux sont conservés par utilisateur dans SQLite, y compris pour les
+comptes désactivés. La liste les reçoit dans la requête des comptes, sans
+parcours du disque ni demande supplémentaire par utilisateur. La même barre
+distingue fichiers, corbeille et transferts temporaires ; leur somme constitue
+l'occupation du quota. Le bouton **Actualiser** relit ces valeurs en cache.
+
+Le calcul reprend le traitement progressif des dossiers en arrière-plan. Une
+mesure périmée reste visible avec `≈` jusqu'à publication d'une nouvelle mesure
+complète ; une taille inconnue n'est jamais affichée comme zéro. La page relit
+uniquement les données SQLite tant qu'une actualisation est attendue, puis
+arrête ces demandes. Les demandes sont suspendues lorsque la page est masquée.
+Une erreur réseau conserve les barres déjà chargées. Voir le
+[fonctionnement des compteurs](storage-usage.md).
 
 ## Secrets et sauvegardes
 

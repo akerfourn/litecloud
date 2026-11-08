@@ -17,7 +17,15 @@ async fn seed(state: &AppState) {
         .expect("seed sizes");
 }
 
-async fn drain(state: &AppState) {
+pub(super) async fn drain(state: &AppState) {
+    // Temporary cleanup keeps the upload slot until its cache invalidation is durable.
+    let uploads = state
+        .uploads
+        .clone()
+        .acquire_many_owned(crate::state::MAX_UPLOADS as u32)
+        .await
+        .unwrap();
+    drop(uploads);
     seed(state).await;
     let mut scanner = Scanner::default();
     for _ in 0..1000 {
@@ -28,7 +36,13 @@ async fn drain(state: &AppState) {
     panic!("fixture should finish without repeatedly scanning ancestors");
 }
 
-async fn assert_size(state: &AppState, user: &User, path: &str, bytes: u64, status: SizeStatus) {
+pub(super) async fn assert_size(
+    state: &AppState,
+    user: &User,
+    path: &str,
+    bytes: u64,
+    status: SizeStatus,
+) {
     let entry = files::inspect(state, user, path)
         .await
         .expect("folder metadata");
@@ -39,7 +53,7 @@ async fn assert_size(state: &AppState, user: &User, path: &str, bytes: u64, stat
     );
 }
 
-async fn session(state: &AppState, user: &User) -> HeaderMap {
+pub(super) async fn session(state: &AppState, user: &User) -> HeaderMap {
     let token = "ab".repeat(32);
     let hash = crate::security::digest(&token);
     let uid = user.id.clone();
@@ -321,7 +335,7 @@ async fn test_scan_should_reject_old_results_when_a_cache_path_is_deleted_and_re
     seed(&state).await;
     let job = state
         .db
-        .call(|db| cache::next(db, 1_800_000_000))
+        .call(|db| cache::next(db, 1_800_000_000, true))
         .await
         .unwrap()
         .unwrap();
@@ -567,6 +581,8 @@ async fn test_scan_should_refuse_symlinks_and_defer_instead_of_publishing_an_inc
     assert_eq!(error.status, StatusCode::FORBIDDEN);
     assert!(error.message.contains("liens symboliques"));
     assert_size(&state, &user, "", 0, SizeStatus::Pending).await;
+    // The three other storage areas can finish while this root's retry is deferred.
+    drain(&state).await;
     assert!(
         !Scanner::default().step(&state).await.unwrap(),
         "retry is deferred rather than looping on the error"

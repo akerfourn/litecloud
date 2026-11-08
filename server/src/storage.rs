@@ -32,6 +32,42 @@ pub struct UserStorage {
     pub chunks: Dir,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StorageArea {
+    Files,
+    Trash,
+    Temporary,
+    Chunks,
+}
+
+impl StorageArea {
+    pub const ALL: [Self; 4] = [Self::Files, Self::Trash, Self::Temporary, Self::Chunks];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Files => "files",
+            Self::Trash => "trash",
+            Self::Temporary => "temporary",
+            Self::Chunks => "chunks",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|area| area.name() == value)
+    }
+
+    pub fn validate_path(self, path: &str, root: bool) -> Result<()> {
+        // Internal areas add a storage ID in front of an otherwise valid user tree.
+        if self != Self::Files
+            && let Some((id, child)) = path.split_once('/')
+        {
+            validate_path(id, false)?;
+            return validate_path(child, false);
+        }
+        validate_path(path, root)
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct DiskEntry {
     pub path: String,
@@ -196,14 +232,28 @@ impl UserStorage {
         Ok(())
     }
     pub fn check_path(&self, path: &str, root: bool) -> Result<()> {
-        validate_path(path, root)?;
+        self.check_area_path(StorageArea::Files, path, root)
+    }
+
+    pub(crate) fn directory(&self, area: StorageArea) -> &Dir {
+        match area {
+            StorageArea::Files => &self.files,
+            StorageArea::Trash => &self.trash,
+            StorageArea::Temporary => &self.temporary,
+            StorageArea::Chunks => &self.chunks,
+        }
+    }
+
+    fn check_area_path(&self, area: StorageArea, path: &str, root: bool) -> Result<()> {
+        area.validate_path(path, root)?;
+        let directory = self.directory(area);
         let mut current = String::new();
         for component in path.split('/').filter(|part| !part.is_empty()) {
             if !current.is_empty() {
                 current.push('/');
             }
             current.push_str(component);
-            match self.files.symlink_metadata(&current) {
+            match directory.symlink_metadata(&current) {
                 Ok(metadata) if metadata.is_symlink() => {
                     return Err(AppError::new(
                         StatusCode::FORBIDDEN,
@@ -219,8 +269,12 @@ impl UserStorage {
     }
 
     pub fn entry(&self, path: &str) -> Result<DiskEntry> {
-        self.check_path(path, true)?;
-        let metadata = self.files.metadata(disk_path(path))?;
+        self.area_entry(StorageArea::Files, path)
+    }
+
+    pub(crate) fn area_entry(&self, area: StorageArea, path: &str) -> Result<DiskEntry> {
+        self.check_area_path(area, path, true)?;
+        let metadata = self.directory(area).metadata(disk_path(path))?;
         if !metadata.is_file() && !metadata.is_dir() {
             return Err(AppError::new(
                 StatusCode::FORBIDDEN,

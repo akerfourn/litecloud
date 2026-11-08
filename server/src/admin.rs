@@ -2,9 +2,9 @@ use crate::{
     auth,
     database::read_user,
     error::{AppError, Result},
-    files,
     security::validate_username,
     state::AppState,
+    storage_usage,
 };
 use axum::{
     Json,
@@ -33,11 +33,14 @@ pub(crate) fn require_admin(db: &Connection, identity: &auth::Identity, now: i64
 
 #[derive(Serialize)]
 pub struct Account {
+    #[serde(skip)]
+    user_id: String,
     username: String,
     quota: u64,
     enabled: bool,
     is_admin: bool,
     two_factor_enabled: bool,
+    usage: storage_usage::Snapshot,
 }
 
 pub async fn users(
@@ -52,10 +55,10 @@ pub async fn users(
             require_admin(db, &identity, now)?;
             let mut statement = db.prepare(
                 "SELECT username, quota, enabled, is_admin,
-                 EXISTS(SELECT 1 FROM totp_credentials WHERE user_id = users.id)
+                 EXISTS(SELECT 1 FROM totp_credentials WHERE user_id = users.id), id
                  FROM users ORDER BY username LIMIT 1001",
             )?;
-            let accounts = statement
+            let mut accounts = statement
                 .query_map([], |row| {
                     Ok(Account {
                         username: row.get(0)?,
@@ -63,6 +66,8 @@ pub async fn users(
                         enabled: row.get(2)?,
                         is_admin: row.get(3)?,
                         two_factor_enabled: row.get(4)?,
+                        user_id: row.get(5)?,
+                        usage: storage_usage::Snapshot::pending(),
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -70,6 +75,9 @@ pub async fn users(
                 return Err(AppError::bad_request(
                     "Cette interface est limitée à 1000 comptes.",
                 ));
+            }
+            for account in &mut accounts {
+                account.usage = storage_usage::read(db, &account.user_id)?;
             }
             Ok(Json(accounts))
         })
@@ -82,16 +90,11 @@ pub struct Quota {
     quota: u64,
 }
 
-#[derive(Serialize)]
-pub struct Usage {
-    used: u64,
-}
-
 pub async fn usage(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(username): Path<String>,
-) -> Result<Json<Usage>> {
+) -> Result<Json<storage_usage::Snapshot>> {
     let identity = auth::browser_identity(&state, &headers, false).await?;
     validate_username(&username)?;
     let checked = identity.clone();
@@ -109,13 +112,13 @@ pub async fn usage(
             .ok_or_else(|| AppError::new(StatusCode::NOT_FOUND, "Utilisateur introuvable."))
         })
         .await?;
-    let used = files::usage(&state, &user).await?;
+    let usage = storage_usage::get(&state, &user).await?;
     let now = state.now();
     state
         .db
         .call(move |db| require_admin(db, &identity, now))
         .await?;
-    Ok(Json(Usage { used }))
+    Ok(Json(usage))
 }
 
 pub async fn quota(

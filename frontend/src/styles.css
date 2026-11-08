@@ -252,7 +252,7 @@ h2 {
   grid-template-columns: 246px minmax(0, 1fr);
   min-height: 100dvh;
 }
-.sidebar {
+.workspace-sidebar {
   position: sticky;
   top: 0;
   height: 100dvh;
@@ -356,7 +356,11 @@ h2 {
   background: #ffffff18;
 }
 .storage-meter progress::-webkit-progress-value {
-  background: #c8dea8;
+  background: var(--usage-fill);
+  border-radius: 99px;
+}
+.storage-meter progress::-moz-progress-bar {
+  background: var(--usage-fill);
   border-radius: 99px;
 }
 .storage-detail {
@@ -1811,7 +1815,7 @@ dialog .button-row {
   .workspace {
     grid-template-columns: 216px minmax(0, 1fr);
   }
-  .sidebar {
+  .workspace-sidebar {
     padding: 30px 16px 20px;
   }
   .workspace-main {
@@ -1860,7 +1864,7 @@ dialog .button-row {
   .workspace {
     display: block;
   }
-  .sidebar {
+  .workspace-sidebar {
     height: auto;
     position: static;
     padding: 20px 24px 15px;

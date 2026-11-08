@@ -7,9 +7,8 @@ use super::cache::{self, Job};
 use crate::{
     error::{AppError, Result},
     files,
-    paths::validate_path,
     state::AppState,
-    storage::{MAX_ENTRIES, disk_path},
+    storage::{MAX_ENTRIES, MAX_OBJECTS, StorageArea, disk_path},
 };
 
 const BATCH_SIZE: usize = 16;
@@ -72,6 +71,14 @@ impl Scanner {
             return Ok(false);
         }
         let guard = Arc::new(guard);
+        let include_temporary = state.uploads.available_permits() == crate::state::MAX_UPLOADS;
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|scan| scan.job.area == StorageArea::Temporary && !include_temporary)
+        {
+            self.active = None;
+        }
         if let Some(scan) = &self.active {
             let job = scan.job.clone();
             let valid = state.db.call(move |db| cache::current(db, &job)).await?;
@@ -81,7 +88,10 @@ impl Scanner {
         }
         if self.active.is_none() {
             let now = state.now();
-            let job = state.db.call(move |db| cache::next(db, now)).await?;
+            let job = state
+                .db
+                .call(move |db| cache::next(db, now, include_temporary))
+                .await?;
             let Some(job) = job else {
                 return Ok(false);
             };
@@ -116,6 +126,7 @@ impl Scanner {
         let paths = scan.names[scan.offset..end].to_vec();
         let storage = state.storage.clone();
         let uid = scan.job.uid.clone();
+        let area = scan.job.area;
         let read_guard = guard.clone();
         let entries = files::blocking(&state.filesystem, move || {
             // Keep exclusion until blocking I/O ends, even during service shutdown.
@@ -124,7 +135,7 @@ impl Scanner {
             let started = std::time::Instant::now();
             let mut entries = Vec::new();
             for path in paths {
-                entries.push(storage.entry(&path)?);
+                entries.push(storage.area_entry(area, &path)?);
                 if started.elapsed() >= Duration::from_millis(10) {
                     break;
                 }
@@ -172,18 +183,24 @@ async fn names(state: &AppState, job: &Job, guard: Guard) -> Result<Vec<String>>
     let storage = state.storage.clone();
     let uid = job.uid.clone();
     let path = job.path.clone();
+    let area = job.area;
     files::blocking(&state.filesystem, move || {
         let _guard = guard;
         let storage = storage.user(&uid)?;
-        if !storage.entry(&path)?.is_directory {
+        if !storage.area_entry(area, &path)?.is_directory {
             return Err(AppError::new(
                 StatusCode::NOT_FOUND,
                 "Dossier supprimé ou remplacé.",
             ));
         }
         let mut names = Vec::new();
-        for item in storage.files.read_dir(disk_path(&path))? {
-            if names.len() >= MAX_ENTRIES {
+        let maximum = if area == StorageArea::Files {
+            MAX_ENTRIES
+        } else {
+            MAX_OBJECTS
+        };
+        for item in storage.directory(area).read_dir(disk_path(&path))? {
+            if names.len() >= maximum {
                 return Err(AppError::bad_request("Trop de fichiers dans ce dossier."));
             }
             let name = item?
@@ -195,7 +212,7 @@ async fn names(state: &AppState, job: &Job, guard: Guard) -> Result<Vec<String>>
             } else {
                 format!("{path}/{name}")
             };
-            validate_path(&child, false)?;
+            area.validate_path(&child, false)?;
             names.push(child);
         }
         names.sort_unstable();

@@ -1,0 +1,55 @@
+.storage-usage-bar,
+.storage-usage-legend {
+  --usage-files-color: var(--green);
+  --usage-trash-color: #bd916e;
+  --usage-transfers-color: #8b9ca4;
+}
+.storage-usage-bar {
+  --usage-fill: linear-gradient(
+    90deg,
+    var(--usage-files-color) 0 var(--usage-files-end),
+    var(--usage-trash-color) var(--usage-files-end) var(--usage-trash-end),
+    var(--usage-transfers-color) var(--usage-trash-end) 100%
+  );
+}
+:root[data-theme='dark'] :is(.storage-usage-bar, .storage-usage-legend) {
+  --usage-trash-color: #caa380;
+  --usage-transfers-color: #91a6b1;
+}
+.storage-meter :is(.storage-usage-bar, .storage-usage-legend) {
+  --usage-files-color: #c8dea8;
+  --usage-trash-color: #d4aa85;
+  --usage-transfers-color: #a0b6be;
+}
+.storage-usage-legend {
+  display: flex;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.storage-usage-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.storage-usage-legend > span::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--usage-files-color);
+  flex-shrink: 0;
+}
+.storage-usage-legend > [data-kind='trash']::before {
+  background: var(--usage-trash-color);
+}
+.storage-usage-legend > [data-kind='transfers']::before {
+  background: var(--usage-transfers-color);
+}
+.storage-meter .storage-usage-legend {
+  color: #acc3aa;
+  gap: 4px 8px;
+}

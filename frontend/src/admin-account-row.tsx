@@ -77,6 +77,9 @@ function AccountUsage({
         used={used}
         quota={account.quota}
         label={`Stockage utilisé par ${account.username}`}
+        trash={usage.trash ?? 0}
+        transfers={usage.transfers ?? 0}
+        sizeStatus={usage.size_status}
         detailClassName="admin-usage-detail"
         showPercentage
       />

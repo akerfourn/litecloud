@@ -8,6 +8,10 @@ litecloud (0.8.0-1) unstable; urgency=medium
   * Require matching file versions for conditional and ranged downloads.
   * Add on-demand Video.js audio and video playback without server transcoding.
   * Protect media ranges with browser authentication and pinned file versions.
+  * Persist coherent user storage totals using the paced directory size worker.
+  * Distinguish files, trash and transfers in shared quota usage bars.
+  * Return cached user measurements in one admin request without disk scans.
+  * Keep PDF viewer styles from overriding the application sidebar.
 
  -- LiteCloud local packaging <root@localhost>  Sun, 08 Nov 2026 08:00:00 +0000
 

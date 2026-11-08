@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Icon } from './icons';
 import { useAdminAccounts, type AdminAccount } from './admin-accounts';
@@ -24,8 +25,8 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
     onQuotaChanged();
   }
 
-  let content = <p role="status">Chargement des comptes…</p>;
-  if (!loading && error === '') {
+  let content: ComponentChildren = <p role="status">Chargement des comptes…</p>;
+  if (!loading && (error === '' || accounts.length > 0)) {
     content = (
       <div className="card admin-accounts">
         <table className="admin-users-table" aria-label="Utilisateurs du serveur">
@@ -53,12 +54,15 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
       </div>
     );
   }
-  if (error !== '')
-    content = (
+  let loadError = null;
+  if (error !== '') {
+    if (accounts.length === 0) content = null;
+    loadError = (
       <p className="error" role="alert">
         {error}
       </p>
     );
+  }
   let feedback = null;
   if (message !== '')
     feedback = (
@@ -103,6 +107,7 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
         </button>
       </div>
       {feedback}
+      {loadError}
       {content}
       <p className="muted admin-explanation">
         L'espace utilisé inclut la corbeille et les transferts en préparation. Une baisse de quota

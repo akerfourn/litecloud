@@ -70,7 +70,7 @@ export function Workspace({
   const initial = user.username.slice(0, 1).toLocaleUpperCase('fr-FR');
   return (
     <div className="workspace">
-      <aside className="sidebar">
+      <aside className="workspace-sidebar">
         <a className="sidebar-brand" href="/" aria-label="LiteCloud, accueil">
           <Brand />
         </a>

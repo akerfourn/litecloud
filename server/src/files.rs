@@ -212,6 +212,10 @@ fn cached_usage(state: &AppState, user: &User) -> Result<Option<u64>> {
 }
 
 pub async fn usage(state: &AppState, user: &User) -> Result<u64> {
+    if let Some(used) = crate::storage_usage::get(state, user).await?.used {
+        return Ok(used);
+    }
+    // Compatibility endpoints require a number while the initial cache is pending.
     if let Some(used) = cached_usage(state, user)? {
         return Ok(used);
     }
@@ -453,6 +457,8 @@ fn parse_range(value: &HeaderValue, size: u64) -> Result<(u64, u64)> {
 }
 
 pub(crate) struct Temporary {
+    state: AppState,
+    user_id: String,
     pub directory: Arc<cap_std::fs::Dir>,
     pub id: String,
     slot: Option<OwnedSemaphorePermit>,
@@ -463,14 +469,28 @@ impl Drop for Temporary {
         let directory = self.directory.clone();
         let id = self.id.clone();
         let slot = self.slot.take();
-        tokio::task::spawn_blocking(move || {
+        let state = self.state.clone();
+        let uid = self.user_id.clone();
+        tokio::spawn(async move {
             let _slot = slot;
-            match directory.remove_file(id) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
+            let removed = tokio::task::spawn_blocking(move || directory.remove_file(id)).await;
+            match removed {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Ok(Err(error)) => {
                     tracing::error!(kind = ?error.kind(), "temporary upload cleanup failed")
                 }
+                Err(error) => tracing::error!(%error, "temporary upload cleanup task failed"),
+            }
+            if let Err(error) = crate::storage_usage::invalidate(
+                &state,
+                &uid,
+                crate::storage::StorageArea::Temporary,
+                "",
+            )
+            .await
+            {
+                tracing::warn!(status = %error.status, "temporary usage refresh deferred");
             }
         });
     }
@@ -511,13 +531,18 @@ pub(crate) async fn receive(
         )
     })?;
     let id = state.random()?;
+    crate::storage_usage::invalidate(state, &user.id, crate::storage::StorageArea::Temporary, "")
+        .await?;
     let storage = state.storage.clone();
     let uid = user.id.clone();
+    let cleanup_state = state.clone();
     let (temporary, file, used) = blocking(&state.filesystem, move || {
         let storage = storage.user(&uid)?;
         let used = storage.usage()?;
         let file = storage.create_temporary(&id)?;
         let temporary = Temporary {
+            state: cleanup_state,
+            user_id: uid,
             directory: Arc::new(storage.temporary),
             id,
             slot: Some(slot),
@@ -637,6 +662,15 @@ async fn finish_upload(
         let mtime = requested_mtime(&headers)?;
         // Persist sync invalidation before publishing bytes, including across a crash.
         touch(&state, &user, &path, true).await?;
+        if replace {
+            crate::storage_usage::invalidate(
+                &state,
+                &user.id,
+                crate::storage::StorageArea::Trash,
+                "",
+            )
+            .await?;
+        }
         blocking(&state.filesystem, move || {
             let storage = storage.user(&uid)?;
             storage.check_path(&final_path, false)?;
@@ -819,15 +853,84 @@ pub async fn mutate(
             Mutation::Move { from, to, .. } => Some((from.clone(), to.clone())),
             _ => None,
         };
+        if matches!(
+            &mutation,
+            Mutation::Trash(_)
+                | Mutation::Restore(_)
+                | Mutation::Purge(_)
+                | Mutation::Move {
+                    overwrite: true,
+                    ..
+                }
+                | Mutation::Copy {
+                    overwrite: true,
+                    ..
+                }
+        ) {
+            crate::storage_usage::invalidate(
+                &state,
+                &user.id,
+                crate::storage::StorageArea::Trash,
+                "",
+            )
+            .await?;
+        }
+        if matches!(&mutation, Mutation::Copy { .. }) {
+            crate::storage_usage::invalidate(
+                &state,
+                &user.id,
+                crate::storage::StorageArea::Temporary,
+                "",
+            )
+            .await?;
+        }
         let storage = state.storage.clone();
         let uid = user.id.clone();
         let quota = user.quota;
         let id = state.random()?;
+        let cached_archive_id = id.clone();
+        let cached_transfer = match &mutation {
+            Mutation::Trash(from) => Some((
+                crate::storage::StorageArea::Files,
+                from.clone(),
+                crate::storage::StorageArea::Trash,
+            )),
+            Mutation::Restore(from) => Some((
+                crate::storage::StorageArea::Trash,
+                from.clone(),
+                crate::storage::StorageArea::Files,
+            )),
+            _ => None,
+        };
         let now = state.now();
         let path = blocking(&state.filesystem, move || {
             apply_mutation(storage.user(&uid)?, mutation, &id, now, quota)
         })
         .await?;
+        if let Some((from_area, from, to_area)) = cached_transfer {
+            let uid = user.id.clone();
+            let to = if to_area == crate::storage::StorageArea::Trash {
+                cached_archive_id
+            } else {
+                path.clone()
+            };
+            state
+                .db
+                .call(move |db| {
+                    let transaction = db.transaction()?;
+                    crate::folder_sizes::cache::relocated(
+                        &transaction,
+                        &uid,
+                        from_area,
+                        &from,
+                        to_area,
+                        &to,
+                    )?;
+                    transaction.commit()?;
+                    Ok(())
+                })
+                .await?;
+        }
         if clear_index {
             let uid = user.id.clone();
             let indexed_path = path.clone();

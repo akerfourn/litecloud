@@ -176,9 +176,25 @@ let mfaEnabled = false;
 const assetRequests = [];
 const adminUpdates = [];
 const usageRequests = [];
-let activeUsageRequests = 0;
-let maximumUsageRequests = 0;
 let failUsage = false;
+let adminListRequests = 0;
+const accountUsage = {
+  camille: {
+    used: 1628543210,
+    files: 1073741824,
+    trash: 536870912,
+    transfers: 17930474,
+    size_status: 'ready',
+  },
+  alex: {
+    used: 429496729600,
+    files: 343597383680,
+    trash: 85899345920,
+    transfers: 0,
+    size_status: 'ready',
+  },
+  robin: { used: 0, files: 0, trash: 0, transfers: 0, size_status: 'ready' },
+};
 const accounts = [
   {
     username: 'camille',
@@ -289,7 +305,10 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === '/api/v1/admin/users') {
-    json(accounts, mfaEnabled ? 200 : 403);
+    adminListRequests++;
+    if (!mfaEnabled) json({ error: 'Accès refusé.' }, 403);
+    else if (failUsage) json({ error: 'Statistiques temporairement indisponibles.' }, 503);
+    else json(accounts.map((account) => ({ ...account, usage: accountUsage[account.username] })));
     return;
   }
   const usageUser = /^\/api\/v1\/admin\/users\/([^/]+)\/usage$/.exec(url.pathname)?.[1];
@@ -299,15 +318,7 @@ const server = createServer(async (request, response) => {
       return;
     }
     usageRequests.push(usageUser);
-    activeUsageRequests += 1;
-    maximumUsageRequests = Math.max(maximumUsageRequests, activeUsageRequests);
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    activeUsageRequests -= 1;
-    if (failUsage && usageUser === 'robin') json({ error: 'Stockage occupé.' }, 503);
-    else {
-      const used = { camille: 1628543210, alex: 429496729600, robin: 0 }[usageUser];
-      json({ used });
-    }
+    json(accountUsage[usageUser]);
     return;
   }
   if (url.pathname === '/api/v1/admin/users/alex/quota' && request.method === 'PATCH') {
@@ -321,7 +332,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === '/api/v1/quota') {
-    json({ used: 1628543210, quota: 10737418240 });
+    json({ ...accountUsage.camille, quota: 10737418240 });
     return;
   }
   if (url.pathname === '/api/v1/files') {
@@ -743,7 +754,7 @@ try {
   );
   await ready("document.querySelector('.storage-meter progress') !== null");
   await ready(
-    "document.querySelector('.sidebar .server-version')?.textContent.includes('v0.8.0') === true",
+    "document.querySelector('.workspace-sidebar .server-version')?.textContent.includes('v0.8.0') === true",
   );
   await screenshot('files-list.png');
   const initialSizeRequests = folderRequests.length;
@@ -915,6 +926,13 @@ try {
   await ready('document.querySelector(\'.pdfViewer [data-page-number="2"] canvas\') !== null');
   await evaluate("document.querySelector('.preview-close').click()");
   await ready("document.querySelector('.preview-dialog') === null");
+  assert.equal(
+    await evaluate(
+      "getComputedStyle(document.querySelector('.workspace-sidebar')).backgroundColor",
+    ),
+    'rgb(25, 62, 50)',
+    'loading the PDF viewer must not change the sidebar background',
+  );
   await evaluate(
     "Array.from(document.querySelectorAll('.page-heading button')).find(button => button.textContent.includes('Nouveau dossier')).click()",
   );
@@ -1208,8 +1226,34 @@ try {
   );
   await screenshot('admin-mobile.png');
   await ready("document.querySelectorAll('.admin-usage progress').length === 3");
-  assert.deepEqual(usageRequests, ['camille', 'alex', 'robin']);
-  assert.equal(maximumUsageRequests, 1, 'Usage must be requested sequentially');
+  assert.deepEqual(
+    usageRequests,
+    [],
+    'cached totals must arrive in the user list without per-user requests',
+  );
+  assert.equal(
+    adminListRequests,
+    1,
+    'one request must return accounts and their cached measurements',
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.storage-meter .storage-usage-legend').textContent.includes('Corbeille')",
+    ),
+    true,
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('[aria-label=\"Stockage utilisé par alex\"]').style.getPropertyValue('--usage-files-end')",
+    ),
+    '80%',
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('[aria-label=\"Stockage utilisé par alex\"]').getAttribute('aria-valuetext').includes('corbeille')",
+    ),
+    true,
+  );
   assert.equal(
     await evaluate(
       "document.querySelector('.admin-accounts input, .admin-accounts select, .admin-accounts textarea, .admin-accounts [contenteditable=true], .admin-accounts [role=slider]') === null",
@@ -1307,14 +1351,27 @@ try {
   await ready("!document.querySelector('.admin-toolbar button').disabled");
   await evaluate("document.querySelector('.admin-toolbar button').click()");
   await ready(
-    "document.querySelector('.admin-accounts')?.textContent.includes('Calcul indisponible') === true",
+    "document.querySelector('.admin-page [role=alert]')?.textContent.includes('indisponibles') === true",
   );
-  assert.equal(await evaluate("document.querySelectorAll('.admin-usage progress').length"), 2);
+  assert.equal(
+    await evaluate("document.querySelectorAll('.admin-usage progress').length"),
+    3,
+    'a refresh error must keep the last measurements visible',
+  );
   failUsage = false;
   await ready("!document.querySelector('.admin-toolbar button').disabled");
   await evaluate("document.querySelector('.admin-toolbar button').click()");
   await ready("document.querySelectorAll('.admin-usage progress').length === 3");
-  assert.equal(maximumUsageRequests, 1);
+  assert.deepEqual(usageRequests, []);
+  accountUsage.alex.size_status = 'stale';
+  await ready("!document.querySelector('.admin-toolbar button').disabled");
+  await evaluate("document.querySelector('.admin-toolbar button').click()");
+  await ready(
+    "document.querySelector('[aria-label=\"Stockage utilisé par alex\"]').title.includes('Dernière mesure')",
+  );
+  assert.equal(await evaluate("document.querySelectorAll('.admin-usage progress').length"), 3);
+  accountUsage.alex.size_status = 'ready';
+  await ready("document.querySelector('[aria-label=\"Stockage utilisé par alex\"]').title === ''");
   await reloadPage();
   await ready("document.querySelectorAll('.admin-account').length === 3");
   entries.push(

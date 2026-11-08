@@ -5,6 +5,11 @@ contenus dans chaque dossier, sous-dossiers compris. La corbeille, les fragments
 de transfert et les fichiers temporaires sont exclus de ces totaux. Le quota
 continue à compter séparément tout le stockage du compte.
 
+Depuis 0.8.0, le même moteur calcule aussi les aires internes : corbeille,
+temporaires et fragments. La racine des fichiers sert au
+[total persistant de chaque utilisateur](storage-usage.md), sans changer la
+taille visible de ses dossiers.
+
 ## Calcul progressif
 
 Le service lance automatiquement un seul calcul en arrière-plan. Il lit les noms

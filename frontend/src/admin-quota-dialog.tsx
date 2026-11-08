@@ -79,7 +79,8 @@ export function AdminQuotaDialog({
   if (usage !== undefined && usage.used !== null)
     storage = (
       <p>
-        <strong>{formatSize(usage.used)}</strong> utilisés sur {formatSize(account.quota)}.
+        <strong>{formatSize(usage.used)}</strong> utilisés sur {formatSize(account.quota)}, dont{' '}
+        {formatSize(usage.trash ?? 0)} dans la corbeille.
       </p>
     );
   let explanation = 'Une baisse du quota conserve les fichiers existants.';

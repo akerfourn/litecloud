@@ -149,6 +149,8 @@ async fn create(
     }
     crate::paths::validate_path(&destination, false)?;
     let guard = state.mutations.clone().lock_owned().await;
+    crate::storage_usage::invalidate(state, &user.id, crate::storage::StorageArea::Chunks, "")
+        .await?;
     let storage = state.storage.clone();
     let uid = user.id.clone();
     let now = state.now();
@@ -218,6 +220,13 @@ async fn put(
     .await?;
     let temporary = files::receive(state, user, &headers, body).await?;
     let guard = state.mutations.clone().lock_owned().await;
+    crate::storage_usage::invalidate(
+        state,
+        &user.id,
+        crate::storage::StorageArea::Chunks,
+        &format!("{id}/{part}"),
+    )
+    .await?;
     let storage = state.storage.clone();
     let uid = user.id.clone();
     let quota = user.quota;
@@ -386,6 +395,8 @@ async fn assemble(
 
 async fn remove(state: &AppState, user: &User, id: String) -> Result<Response> {
     let guard = state.mutations.clone().lock_owned().await;
+    crate::storage_usage::invalidate(state, &user.id, crate::storage::StorageArea::Chunks, &id)
+        .await?;
     let storage = state.storage.clone();
     let uid = user.id.clone();
     files::blocking(&state.filesystem, move || {
@@ -399,6 +410,13 @@ async fn remove(state: &AppState, user: &User, id: String) -> Result<Response> {
 
 async fn remove_part(state: &AppState, user: &User, id: String, part: String) -> Result<Response> {
     let guard = state.mutations.clone().lock_owned().await;
+    crate::storage_usage::invalidate(
+        state,
+        &user.id,
+        crate::storage::StorageArea::Chunks,
+        &format!("{id}/{part}"),
+    )
+    .await?;
     let storage = state.storage.clone();
     let uid = user.id.clone();
     let now = state.now();

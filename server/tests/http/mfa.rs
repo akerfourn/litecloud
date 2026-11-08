@@ -396,6 +396,22 @@ async fn test_admin_usage_should_require_mfa_and_include_disabled_accounts_and_a
     let f = Fixture::new(100_000).await;
     let mut alice = f.login("alice").await;
     let bob = f.login("bob").await;
+    let budget = f
+        .state
+        .filesystem
+        .clone()
+        .acquire_many_owned(8)
+        .await
+        .unwrap();
+    let pending = f.send("GET", "/api/v1/quota", &bob, &[], "").await;
+    assert_eq!(pending.status(), StatusCode::OK);
+    let pending = json_body(pending).await;
+    assert!(
+        pending["used"].is_null(),
+        "an unknown total must not be presented as zero"
+    );
+    assert_eq!(pending["size_status"], "pending");
+    drop(budget);
     let path = "/api/v1/admin/users/bob/usage";
     assert_eq!(
         f.send("GET", path, "", &[], "").await.status(),
@@ -424,6 +440,21 @@ async fn test_admin_usage_should_require_mfa_and_include_disabled_accounts_and_a
     storage.trash.write("removed", b"old").unwrap();
     storage.temporary.write("upload", b"up").unwrap();
     storage.chunks.write("chunk", b"partial").unwrap();
+    let uid = user.id.clone();
+    f.state
+        .db
+        .call(move |db| {
+            for (area, size) in [("files", 5), ("trash", 3), ("temporary", 2), ("chunks", 7)] {
+                db.execute(
+                    "INSERT INTO folder_sizes(user_id, area, path, direct_size, size, ready, dirty)
+                 VALUES (?1, ?2, '', ?3, ?3, 1, 0)",
+                    rusqlite::params![uid, area, size],
+                )?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
     f.state
         .db
         .call(|db| {
@@ -448,12 +479,24 @@ async fn test_admin_usage_should_require_mfa_and_include_disabled_accounts_and_a
         17,
         "a cached result must not require another filesystem scan",
     );
+    let accounts = json_body(f.send("GET", "/api/v1/admin/users", &alice, &[], "").await).await;
+    let cached_bob = accounts
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|account| account["username"] == "bob")
+        .unwrap();
+    assert_eq!(cached_bob["usage"]["files"], 5);
+    assert_eq!(cached_bob["usage"]["trash"], 3);
+    assert_eq!(cached_bob["usage"]["transfers"], 9);
+    assert_eq!(cached_bob["usage"]["used"], 17);
     drop(budget);
     storage.files.write("extra", b"new data").unwrap();
     f.now.fetch_add(31, Ordering::SeqCst);
     assert_eq!(
         json_body(f.send("GET", path, &alice, &[], "").await).await["used"],
-        25
+        17,
+        "display reads must retain persistent measurements instead of scanning after a TTL"
     );
 
     let token = f.token(&alice).await;

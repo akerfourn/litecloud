@@ -134,8 +134,8 @@ WebAssembly pour les codecs PDF, ainsi que les médias du même site. Elle
 n'autorise ni scripts inline, ni évaluation JavaScript arbitraire, ni CDN. Les
 aperçus affichent les contenus sans iframe ni objet HTML actif.
 
-La première ouverture en 0.8.0 applique le schéma SQLite 5, qui conserve les
-seuils. Les sauvegardes natives les conservent. Avant installation, sauvegarder
-SQLite avec sa clé MFA suivant la
+La première ouverture en 0.8.0 applique le schéma SQLite 6, qui conserve les
+seuils et les totaux de stockage. Les sauvegardes natives les conservent. Avant
+installation, sauvegarder SQLite avec sa clé MFA suivant la
 [procédure d'administration](administration.md). Un retour à un binaire 0.7.x
 exige la base correspondante d'avant migration.

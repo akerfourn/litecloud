@@ -19,6 +19,14 @@ export interface LoginChallenge {
 
 export type SizeStatus = 'ready' | 'pending' | 'stale';
 
+export interface StorageSnapshot {
+  used: number | null;
+  files: number | null;
+  trash: number | null;
+  transfers: number | null;
+  size_status: SizeStatus;
+}
+
 export interface FileEntry {
   id: number;
   name: string;

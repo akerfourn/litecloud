@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api } from './api';
+import { api, type StorageSnapshot } from './api';
 import { Icon } from './icons';
 import { StorageUsage } from './storage-usage';
 
-interface Quota {
-  used: number;
+interface Quota extends StorageSnapshot {
   quota: number;
 }
 
@@ -14,20 +13,36 @@ export function QuotaMeter({ revision }: { revision: number }) {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      void api<Quota>('/quota', { signal: controller.signal })
-        .then((value) => {
-          if (!controller.signal.aborted) {
-            setQuota(value);
-            setError(false);
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setError(true);
-        });
-    }, 800);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = 2000;
+    let inFlight = false;
+    async function load() {
+      if (controller.signal.aborted || document.hidden || inFlight) return;
+      inFlight = true;
+      try {
+        const value = await api<Quota>('/quota', { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setQuota(value);
+        setError(false);
+        if (value.size_status !== 'ready') {
+          timer = setTimeout(() => void load(), delay);
+          delay = Math.min(delay * 2, 10000);
+        }
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      } finally {
+        inFlight = false;
+      }
+    }
+    function visibilityChanged() {
+      clearTimeout(timer);
+      if (!document.hidden) void load();
+    }
+    document.addEventListener('visibilitychange', visibilityChanged);
+    void load();
     return () => {
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibilityChanged);
       controller.abort();
     };
   }, [revision, retry]);
@@ -35,12 +50,20 @@ export function QuotaMeter({ revision }: { revision: number }) {
     setRetry((value) => value + 1);
   }
   let content = <span className="storage-detail">Calcul de l'espace utilisé…</span>;
-  if (quota !== null)
+  if (quota !== null && quota.used !== null)
     content = (
-      <StorageUsage used={quota.used} quota={quota.quota} label="Espace de stockage utilisé" />
+      <StorageUsage
+        used={quota.used}
+        quota={quota.quota}
+        trash={quota.trash ?? 0}
+        transfers={quota.transfers ?? 0}
+        sizeStatus={quota.size_status}
+        label="Espace de stockage utilisé"
+      />
     );
+  let failure = null;
   if (error)
-    content = (
+    failure = (
       <button className="storage-retry" onClick={refresh}>
         Réessayer le calcul de l'espace
       </button>
@@ -52,6 +75,7 @@ export function QuotaMeter({ revision }: { revision: number }) {
         <span>Votre espace</span>
       </div>
       {content}
+      {failure}
       <p>Un coin pour ce qui compte.</p>
     </section>
   );

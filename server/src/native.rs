@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     auth::browser_identity,
@@ -158,14 +158,19 @@ pub async fn restore(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn quota(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Json<serde_json::Value>> {
+#[derive(Serialize)]
+pub struct Quota {
+    quota: u64,
+    #[serde(flatten)]
+    usage: crate::storage_usage::Snapshot,
+}
+
+pub async fn quota(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Quota>> {
     let user = browser_identity(&state, &headers, false).await?.user;
-    Ok(Json(
-        serde_json::json!({"used": files::usage(&state, &user).await?, "quota": user.quota}),
-    ))
+    Ok(Json(Quota {
+        quota: user.quota,
+        usage: crate::storage_usage::get(&state, &user).await?,
+    }))
 }
 
 pub async fn purge(

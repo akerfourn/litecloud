@@ -22,6 +22,7 @@ mod preview_settings;
 mod security;
 mod state;
 mod storage;
+mod storage_usage;
 
 #[cfg(test)]
 mod test_support;

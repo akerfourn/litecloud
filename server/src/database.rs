@@ -142,7 +142,7 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
         transaction.commit()?;
-    } else if version > 5 {
+    } else if version > 6 {
         return Err(AppError::bad_request(
             "Version de base SQLite non prise en charge.",
         ));
@@ -167,5 +167,16 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
         transaction.execute_batch(include_str!("../migrations/005_preview_settings.sql"))?;
         transaction.commit()?;
     }
+    if version < 6 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(include_str!("../migrations/006_storage_usage.sql"))?;
+        transaction.commit()?;
+    }
+    // Opening storage removes abandoned temporary uploads before the worker starts.
+    connection.execute(
+        "UPDATE folder_sizes SET ready = 0, dirty = 1, revision = revision + 1,
+         retry_after = 0 WHERE area = 'temporary' AND path = ''",
+        [],
+    )?;
     Ok(connection)
 }

@@ -18,6 +18,8 @@ use crate::{
     storage::Storage,
 };
 
+pub(crate) const MAX_UPLOADS: usize = 2;
+
 #[derive(Clone)]
 pub struct AppState {
     pub mfa_key: Arc<crate::mfa::crypto::Key>,
@@ -101,7 +103,7 @@ impl AppState {
             passwords: Arc::new(Semaphore::new(1)),
             requests: Arc::new(Semaphore::new(16)),
             downloads: Arc::new(Semaphore::new(8)),
-            uploads: Arc::new(Semaphore::new(2)),
+            uploads: Arc::new(Semaphore::new(MAX_UPLOADS)),
             metadata: Arc::new(Semaphore::new(2)),
             filesystem: Arc::new(Semaphore::new(8)),
             pending_mutations: Arc::new(Semaphore::new(8)),

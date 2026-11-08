@@ -284,9 +284,10 @@ En 0.7.0, le schéma passe à 4 et le service calcule progressivement les
 clé MFA avant cette mise à jour, y compris en venant de 0.6.x. Les anciens
 binaires 0.6.x ne prennent pas en charge le schéma 4.
 
-En 0.8.0, les [réglages d'aperçu](previews.md) ajoutent le schéma 5. Préserver
-la base et sa clé MFA avant installation ; un binaire 0.7.x ne peut pas ouvrir
-le schéma 5.
+En 0.8.0, les [réglages d'aperçu](previews.md) ajoutent le schéma 5 et les
+[totaux de stockage persistants](storage-usage.md) le schéma 6. Les tailles de
+dossiers déjà mesurées sont conservées. Préserver la base et sa clé MFA avant
+installation ; un binaire 0.7.x ne peut pas ouvrir le schéma 6.
 
 `apt remove litecloud` conserve la configuration ; `apt purge litecloud` retire
 les conffiles. Aucun script ne supprime le stockage ou le compte système, ni ne
