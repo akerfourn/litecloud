@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { basename, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizePath } from 'vite';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
@@ -12,7 +13,11 @@ export function pdfAssets() {
   return viteStaticCopy({
     targets: folders.map((folder) => ({
       src: normalizePath(root + folder),
-      dest: `assets/pdfjs-${version}`,
+      dest: `assets/pdfjs-${version}/${basename(folder)}`,
+      rename: (_name, _extension, fullPath) => ({
+        stripBase: true,
+        name: normalizePath(relative(root + folder, fullPath)),
+      }),
     })),
   });
 }

@@ -29,6 +29,14 @@ litecloud-admin users list | grep -q fixture
 test -f /var/lib/litecloud/data/litecloud.sqlite3
 test "$(stat -c '%U:%G:%a' /var/lib/litecloud/data/.mfa-key)" = litecloud:litecloud:600
 test -f /usr/share/litecloud/web/licenses/qrcode.txt
+test -f /usr/share/litecloud/web/licenses/previews.txt
+pdf_assets=(/usr/share/litecloud/web/assets/pdfjs-*)
+test "${#pdf_assets[@]}" = 1
+for resource in cmaps standard_fonts wasm iccs images; do
+    directory="${pdf_assets[0]}/$resource"
+    test -d "$directory"
+    test -n "$(find "$directory" -type f -print -quit)"
+done
 test ! -e /data
 test ! -e /root/data
 
@@ -110,6 +118,8 @@ dpkg-deb --raw-extract "$package" "$upgrade_directory"
 sed -i "s/^Version:.*/Version: $version+check1/" "$upgrade_directory/DEBIAN/control"
 printf '\n# synthetic upstream default\n' >>"$upgrade_directory/etc/litecloud/litecloud.env"
 dpkg-deb --build --root-owner-group "$upgrade_directory" "$upgrade_package"
+# CLI startup refreshes cached usage; compare the database immediately around the upgrade.
+database=$(sha256sum /var/lib/litecloud/data/litecloud.sqlite3)
 dpkg --force-confold -i "$upgrade_package"
 test "$(dpkg-query -W -f='${Version}' litecloud)" = "$version+check1"
 test "$(sha256sum /etc/litecloud/litecloud.env)" = "$configuration"
