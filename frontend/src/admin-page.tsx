@@ -6,6 +6,7 @@ import { AdminAccountRow } from './admin-account-row';
 import { AdminQuotaDialog } from './admin-quota-dialog';
 import './admin.css';
 import { AdminPreviewSettings } from './admin-preview-settings';
+import { RefreshButton } from './refresh-button';
 
 export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => void }) {
   const { accounts, usage, loading, refreshing, error, refresh, updateQuota } = useAdminAccounts();
@@ -101,10 +102,11 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
           </h2>
           <p className="muted">Les comptes et l'espace de votre cloud.</p>
         </div>
-        <button onClick={refresh} disabled={refreshing}>
-          <Icon name="refresh" />
-          Actualiser
-        </button>
+        <RefreshButton
+          loading={refreshing}
+          onRefresh={refresh}
+          label="Actualiser les utilisateurs"
+        />
       </div>
       {feedback}
       {loadError}

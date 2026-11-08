@@ -73,6 +73,7 @@ pub fn app(state: AppState) -> Router {
         .nest("/api", api);
     if let Some(path) = &state.config.web_dir {
         router = router.route_service("/admin", ServeFile::new(path.join("index.html")));
+        router = router.route_service("/profile", ServeFile::new(path.join("index.html")));
         router = router.fallback_service(ServeDir::new(path));
     } else {
         router = router.fallback(not_found);

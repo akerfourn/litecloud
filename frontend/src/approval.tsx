@@ -68,7 +68,7 @@ export function Approval({
       </p>
       <p>
         Ce client pourra consulter et modifier vos fichiers. Vous pourrez révoquer son accès dans
-        Sécurité.
+        Mon profil → Sécurité et accès.
       </p>
       <p>
         Autorisez cette demande uniquement si vous venez de lancer la connexion depuis votre

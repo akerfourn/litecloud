@@ -165,6 +165,8 @@ entries.push(
   },
 );
 const folderRequests = [];
+let holdFileList = false;
+let pendingFileList = null;
 const sizeRequests = [];
 let finishFolderSizes = false;
 entries.find((entry) => entry.path === 'Documents').size = 328107;
@@ -245,7 +247,7 @@ const server = createServer(async (request, response) => {
     response.end(JSON.stringify(data));
   }
   if (url.pathname === '/api/v1/server') {
-    json({ name: 'LiteCloud', version: '0.8.1' });
+    json({ name: 'LiteCloud', version: '0.9.0' });
     return;
   }
   if (url.pathname === '/api/v1/preview-settings') {
@@ -340,7 +342,11 @@ const server = createServer(async (request, response) => {
   if (url.pathname === '/api/v1/files') {
     const parent = url.searchParams.get('path') ?? '';
     folderRequests.push(parent);
-    json(entries.filter((entry) => entry.path.split('/').slice(0, -1).join('/') === parent));
+    const files = entries.filter(
+      (entry) => entry.path.split('/').slice(0, -1).join('/') === parent,
+    );
+    if (holdFileList) pendingFileList = () => json(files);
+    else json(files);
     return;
   }
   if (url.pathname === '/api/v1/folder-sizes') {
@@ -572,7 +578,8 @@ const server = createServer(async (request, response) => {
   }
   try {
     let path = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
-    if (url.pathname === '/' || url.pathname === '/admin') path = join(dist, 'index.html');
+    if (url.pathname === '/' || url.pathname === '/admin' || url.pathname === '/profile')
+      path = join(dist, 'index.html');
     if (!path.startsWith(dist + sep)) {
       response.writeHead(404);
       response.end();
@@ -963,9 +970,13 @@ try {
     !assetRequests.some((path) => path.includes('admin-page')),
     'Admin code must stay unloaded for a session without 2FA',
   );
+  assert(
+    !assetRequests.some((path) => path.includes('profile-page') || path.includes('security-panel')),
+    'Profile and security code must stay lazy while browsing files',
+  );
   await ready("document.querySelector('.storage-meter progress') !== null");
   await ready(
-    "document.querySelector('.workspace-sidebar .server-version')?.textContent.includes('v0.8.1') === true",
+    "document.querySelector('.workspace-sidebar .server-version')?.textContent.includes('v0.9.0') === true",
   );
   await screenshot('files-list.png');
   const initialSizeRequests = folderRequests.length;
@@ -984,6 +995,64 @@ try {
     folderRequests.length,
     initialSizeRequests,
     'size refresh must not relist the filesystem',
+  );
+  await ready("!document.querySelector('.folder-location .refresh-button').disabled");
+  await command('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
+  });
+  const requestsBeforeRefresh = folderRequests.length;
+  await evaluate("document.querySelector('.folder-location .refresh-button').click()");
+  await until(
+    () => folderRequests.length === requestsBeforeRefresh + 1,
+    'one explicit folder refresh',
+  );
+  await ready("document.querySelectorAll('tbody tr').length === 7");
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.folder-location .refresh-button').getAttribute('aria-busy')",
+    ),
+    'true',
+    'Even an immediate response must leave perceptible refresh feedback',
+  );
+  assert.equal(
+    await evaluate(
+      "getComputedStyle(document.querySelector('.refresh-button .icon')).animationName",
+    ),
+    'spin',
+  );
+  await ready("!document.querySelector('.folder-location .refresh-button').disabled");
+  holdFileList = true;
+  await evaluate("document.querySelector('.folder-location .refresh-button').click()");
+  await until(() => pendingFileList !== null, 'controlled slow folder response');
+  await evaluate(`new Promise(done => document.querySelector('.refresh-button .icon')
+    .addEventListener('animationiteration', () => done(true), { once: true }))`);
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.folder-location .refresh-button').getAttribute('aria-busy')",
+    ),
+    'true',
+    'Refresh must stay busy until the actual response arrives',
+  );
+  await evaluate("document.querySelector('.folder-location .refresh-button').click()");
+  assert.equal(
+    folderRequests.length,
+    requestsBeforeRefresh + 2,
+    'Busy refreshes must not multiply requests',
+  );
+  holdFileList = false;
+  pendingFileList();
+  pendingFileList = null;
+  await ready("!document.querySelector('.folder-location .refresh-button').disabled");
+  await ready("document.querySelectorAll('tbody tr').length === 7");
+  await command('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  });
+  assert.equal(
+    await evaluate(
+      "getComputedStyle(document.querySelector('.refresh-button .icon')).animationName",
+    ),
+    'none',
+    'Reduced motion preferences must be respected',
   );
   assert.equal(
     await evaluate(
@@ -1311,10 +1380,38 @@ try {
   await evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))");
   await ready("document.querySelector('[role=listbox]') === null");
   await evaluate(
-    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Sécurité')).click()",
+    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mon profil')).click()",
   );
   await ready("document.querySelector('.settings-grid') !== null");
-  await screenshot('security.png');
+  assert.equal(await evaluate('location.pathname'), '/profile');
+  assert.equal(await evaluate("document.querySelector('h1').textContent"), 'Mon profil');
+  assert.deepEqual(
+    await evaluate(
+      "Array.from(document.querySelectorAll('.profile-details dd')).map(item => item.textContent)",
+    ),
+    ['camille', 'Administrateur', '10 Gio'],
+  );
+  assert.equal(await evaluate("document.querySelector('.profile-account input') === null"), true);
+  assert.equal(await evaluate("document.querySelectorAll('.workspace-main h1').length"), 1);
+  await reloadPage();
+  await ready("document.querySelector('.profile-security .mfa-card') !== null");
+  assert.equal(
+    await evaluate('location.pathname'),
+    '/profile',
+    'Reload must preserve the profile page',
+  );
+  await evaluate(
+    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mes fichiers')).click()",
+  );
+  await ready("document.querySelector('.files-panel') !== null");
+  await evaluate("document.querySelector('.account-profile').click()");
+  await ready("document.querySelector('.profile-page') !== null");
+  assert.equal(await evaluate('location.pathname'), '/profile');
+  await evaluate('history.back()');
+  await ready("document.querySelector('.files-panel') !== null");
+  await evaluate('history.forward()');
+  await ready("document.querySelector('.profile-page') !== null");
+  await screenshot('profile-dark.png');
   await evaluate(
     "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Corbeille')).click()",
   );
@@ -1368,7 +1465,7 @@ try {
     'Mobile page must not overflow horizontally',
   );
   await evaluate(
-    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Sécurité')).click()",
+    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mon profil')).click()",
   );
   await ready("document.querySelector('.settings-grid') !== null");
   assert.equal(
@@ -1376,7 +1473,7 @@ try {
     true,
     'Mobile settings must not overflow horizontally',
   );
-  await screenshot('security-mobile.png');
+  await screenshot('profile-mobile.png');
   await evaluate(
     "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mes fichiers')).click()",
   );
@@ -1403,7 +1500,7 @@ try {
   await evaluate('document.querySelector(\'[aria-label="Fermer les transferts"]\').click()');
   await ready("document.querySelector('.upload-panel') === null");
   await evaluate(
-    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Sécurité')).click()",
+    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mon profil')).click()",
   );
   await ready("document.querySelector('.mfa-card form input[name=password]') !== null");
   await evaluate(
@@ -1437,6 +1534,16 @@ try {
   );
   await ready("document.querySelectorAll('.admin-account').length === 3");
   assert.equal(await evaluate('location.pathname'), '/admin');
+  assert.equal(
+    await evaluate(`(() => {
+      const links = Array.from(document.querySelectorAll('.main-navigation button'));
+      const profile = links.find(button => button.textContent.includes('Mon profil'));
+      const admin = links.find(button => button.textContent.includes('Administration'));
+      return profile.querySelector('path').getAttribute('d') !== admin.querySelector('path').getAttribute('d');
+    })()`),
+    true,
+    'Profile and administration must have distinct navigation icons',
+  );
   assert(
     assetRequests.some((path) => path.includes('admin-page') && /\.(js|tsx)(\?|$)/.test(path)),
   );

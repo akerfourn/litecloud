@@ -9,6 +9,18 @@ L'administration comprend la liste des comptes, la modification de leur quota et
 les [seuils d'aperçu automatique](previews.md) depuis 0.8.0. Les inscriptions et
 les options de partage viendront dans une évolution ultérieure.
 
+## Mon profil
+
+À partir de 0.9.0, **Mon profil** regroupe les informations du compte et la
+section **Sécurité et accès** : double authentification, appareils connectés et
+changement de mot de passe. L'identifiant, le rôle et le quota sont affichés en
+lecture seule ; leur gestion reste réservée à l'administrateur.
+
+La page est accessible dans la navigation ou en cliquant sur son compte dans
+l'en-tête. L'adresse `/profile` peut être ouverte directement ou rechargée. Son
+code et ses styles ne sont chargés qu'à son ouverture. L'administration conserve
+son accès distinct et les mêmes exigences de rôle et de 2FA.
+
 ## Mettre à jour une instance existante
 
 La première ouverture avec 0.6.0 migre SQLite au schéma 3. La version 0.7.0
@@ -82,11 +94,12 @@ sudo litecloud-admin users admin alice
 sudo systemctl start litecloud
 ```
 
-Cette commande révoque les sessions web du compte. Se reconnecter, ouvrir
-**Sécurité**, puis configurer le second facteur. Le menu **Administration**
-apparaît après validation. L'adresse `/admin` peut ensuite être ouverte
-directement et rechargée. Son JavaScript et sa feuille de style sont chargés à
-la demande, sans requête à l'API d'administration dans l'usage courant.
+Cette commande révoque les sessions web du compte. Se reconnecter, ouvrir **Mon
+profil → Sécurité et accès**, puis configurer le second facteur. Le menu
+**Administration** apparaît après validation. L'adresse `/admin` peut ensuite
+être ouverte directement et rechargée. Son JavaScript et sa feuille de style
+sont chargés à la demande, sans requête à l'API d'administration dans l'usage
+courant.
 
 Le rôle ne peut être modifié par aucune API web. Pour le retirer :
 
@@ -101,8 +114,8 @@ l'état de configuration du 2FA. Retirer le rôle conserve le second facteur.
 
 ## Configurer volontairement le 2FA
 
-1. Dans **Sécurité**, saisir son mot de passe actuel et choisir **Configurer le
-   2FA**.
+1. Dans **Mon profil → Sécurité et accès**, saisir son mot de passe actuel et
+   choisir **Configurer le 2FA**.
 2. Scanner le QR code avec une application compatible TOTP, ou saisir la clé
    manuelle : 6 chiffres, période de 30 secondes. Le QR code est généré dans le
    navigateur, sans service tiers.
@@ -126,10 +139,10 @@ recommençant la connexion avec le mot de passe. Garder les horloges du serveur
 et du téléphone à l'heure ; la tolérance est d'une période de chaque côté. En
 production, conserver l'origine HTTPS exacte dans la configuration.
 
-La désactivation depuis **Sécurité** exige le mot de passe et un code TOTP
-nouveau ou un code de secours. Elle déconnecte toutes les sessions et révoque
-les jetons d'application. Le rôle administrateur reste enregistré, mais son
-accès web disparaît jusqu'à une nouvelle activation du 2FA.
+La désactivation depuis **Mon profil → Sécurité et accès** exige le mot de passe
+et un code TOTP nouveau ou un code de secours. Elle déconnecte toutes les
+sessions et révoque les jetons d'application. Le rôle administrateur reste
+enregistré, mais son accès web disparaît jusqu'à une nouvelle activation du 2FA.
 
 ## Perte du téléphone et des codes de secours
 

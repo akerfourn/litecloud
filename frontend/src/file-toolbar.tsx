@@ -4,6 +4,7 @@ import { fileKind, type FileCategory, type FileSort, type FileView } from './fil
 import { Icon, type IconName } from './icons';
 import { Select, type SelectOption } from './select';
 import type { FileDrag } from './use-file-move';
+import { RefreshButton } from './refresh-button';
 
 const sortOptions: readonly SelectOption<FileSort>[] = [
   { value: 'name', label: 'Nom A → Z' },
@@ -51,15 +52,12 @@ export function FileToolbar({
     <>
       <div className="folder-location">
         <Breadcrumbs path={directory} onOpen={onOpen} drag={drag} />
-        <button
-          className="icon-button"
-          onClick={onRefresh}
-          disabled={loading}
-          title="Actualiser le dossier"
-          aria-label="Actualiser le dossier"
-        >
-          <Icon name="refresh" />
-        </button>
+        <RefreshButton
+          loading={loading}
+          onRefresh={onRefresh}
+          label="Actualiser le dossier"
+          compact
+        />
       </div>
       <div className="file-toolbar">
         <label className="search-field">

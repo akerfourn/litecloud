@@ -1157,22 +1157,25 @@ async fn test_server_should_serve_frontend_without_exposing_database() {
     config.web_dir = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/web"));
     state.config = Arc::new(config);
     let router = app(state);
-    let response = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri("/")
-                .body(Body::empty())
-                .expect("request"),
-        )
-        .await
-        .expect("response");
-    assert_eq!(response.status(), StatusCode::OK);
-    assert!(
-        String::from_utf8(bytes(response).await)
-            .expect("html")
-            .contains("LiteCloud fixture")
-    );
+    for path in ["/", "/profile", "/admin"] {
+        let response = router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(path)
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK, "frontend route {path}");
+        assert!(
+            String::from_utf8(bytes(response).await)
+                .expect("html")
+                .contains("LiteCloud fixture"),
+            "frontend route {path} should return the application shell"
+        );
+    }
     let response = router
         .oneshot(
             Request::builder()

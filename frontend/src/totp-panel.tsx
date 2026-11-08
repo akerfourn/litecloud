@@ -187,7 +187,7 @@ export function TotpPanel({
     );
   return (
     <section className="card mfa-card">
-      <h2>Double authentification</h2>
+      <h3>Double authentification</h3>
       {adminNotice}
       {errorContent}
       {content}

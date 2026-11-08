@@ -4,7 +4,7 @@ import { Brand, Icon } from './icons';
 import { QuotaMeter } from './quota-meter';
 import { useServerVersion } from './server-version';
 
-export type WorkspaceView = 'files' | 'trash' | 'security' | 'admin';
+export type WorkspaceView = 'files' | 'trash' | 'profile' | 'admin';
 interface WorkspaceProps {
   user: User;
   view: WorkspaceView;
@@ -52,8 +52,8 @@ export function Workspace({
   function trash() {
     onView('trash');
   }
-  function security() {
-    onView('security');
+  function profile() {
+    onView('profile');
   }
   function admin() {
     onView('admin');
@@ -62,7 +62,7 @@ export function Workspace({
   if (user.can_admin)
     adminLink = (
       <button onClick={admin} aria-pressed={view === 'admin'}>
-        <Icon name="shield" />
+        <Icon name="settings" />
         Administration
         <Icon name="chevron" className="nav-arrow" />
       </button>
@@ -90,9 +90,9 @@ export function Workspace({
             Corbeille
             <Icon name="chevron" className="nav-arrow" />
           </button>
-          <button onClick={security} aria-pressed={view === 'security'}>
-            <Icon name="shield" />
-            Sécurité
+          <button onClick={profile} aria-pressed={view === 'profile'}>
+            <Icon name="user" />
+            Mon profil
             <Icon name="chevron" className="nav-arrow" />
           </button>
           {adminLink}
@@ -115,8 +115,12 @@ export function Workspace({
           <div className="account-tools">
             <ThemeButton dark={dark} onToggle={onTheme} />
             <span className="header-divider" />
-            <span className="avatar">{initial}</span>
-            <span className="account-name">{user.username}</span>
+            <button className="account-profile" onClick={profile} aria-label="Ouvrir mon profil">
+              <span className="avatar" aria-hidden="true">
+                {initial}
+              </span>
+              <span className="account-name">{user.username}</span>
+            </button>
             <button
               className="icon-button"
               onClick={onLogout}

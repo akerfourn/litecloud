@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, errorMessage, formString, post, type AppToken } from './api';
 import { TotpPanel } from './totp-panel';
+import { Icon } from './icons';
 
 export function SecurityPanel({
   isAdmin,
@@ -114,18 +115,21 @@ export function SecurityPanel({
       </div>
     );
   return (
-    <section>
-      <div className="page-heading">
+    <section className="profile-security" aria-labelledby="profile-security-title">
+      <div className="profile-section-heading">
+        <span className="profile-section-icon">
+          <Icon name="shield" />
+        </span>
         <div>
-          <p className="eyebrow">Vos accès</p>
-          <h1>Sécurité</h1>
+          <h2 id="profile-security-title">Sécurité et accès</h2>
+          <p className="muted">Protégez votre compte et gérez vos appareils connectés.</p>
         </div>
       </div>
       {errorContent}
       <div className="settings-grid">
         <TotpPanel isAdmin={isAdmin} onEnabled={totpEnabled} onDisabled={onPasswordChanged} />
         <section className="card">
-          <h2>Appareils connectés</h2>
+          <h3>Appareils connectés</h3>
           <p className="muted">
             L'application Nextcloud obtient son propre accès après votre autorisation dans le
             navigateur.
@@ -147,7 +151,7 @@ export function SecurityPanel({
           {secretContent}
         </section>
         <section className="card">
-          <h2>Changer mon mot de passe</h2>
+          <h3>Changer mon mot de passe</h3>
           <p className="muted">
             Cette action déconnecte toutes les sessions et révoque tous les appareils. Choisissez au
             moins 8 caractères ; une phrase de passe longue et unique est conseillée.

@@ -214,6 +214,19 @@ h2 {
   height: 20px;
   flex: 0 0 auto;
 }
+.refresh-button[data-loading='true'] {
+  color: var(--green-ink);
+  background: var(--green-soft);
+}
+.refresh-button[data-loading='true'] > .icon {
+  animation: spin 0.65s linear infinite;
+}
+.account-profile {
+  gap: 10px;
+  padding: 5px 8px;
+  border: 0;
+  background: transparent;
+}
 .icon-button {
   border-color: transparent;
   padding: 8px;

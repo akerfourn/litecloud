@@ -213,6 +213,12 @@ utilisent un nonce CSP de test. Il vérifie aussi la liste admin compacte, la
 modale de quota, le retour du focus et le chargement séquentiel des mesures, y
 compris après une erreur. Aucun paquet de production n'est construit.
 
+Le scénario vérifie aussi l'animation d'actualisation pour une réponse immédiate
+ou retenue, l'absence de requêtes répétées pendant ce chargement et le respect
+de la préférence de mouvements réduits. La page **Mon profil** est contrôlée en
+chargement différé, après rechargement de `/profile` et pendant la configuration
+du second facteur.
+
 Ce scénario complète les tests de l'API réelle ; il ne remplace pas les tests
 d'intégration du backend ni les essais des applications Nextcloud. Il reste
 séparé de `npm run check` pour ne pas imposer un navigateur aux contributeurs.

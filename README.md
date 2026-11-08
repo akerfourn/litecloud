@@ -27,6 +27,8 @@ l'ensemble de ses fonctionnalités.
   Les versions remplacées sont également conservées dans la corbeille.
 - Interface adaptative, thèmes clair/sombre, vues liste/grille, recherche et
   filtres locaux et version du serveur visible.
+- Page **Mon profil** chargée à la demande : informations du compte en lecture
+  seule, second facteur, appareils connectés et changement de mot de passe.
 - [Aperçus avec navigation et actions](docs/previews.md), seuils automatiques
   configurables par les admins, lecteur PDF.js et coloration du code en worker.
 - Lecture audio et vidéo à la demande avec Video.js et accès HTTP par portions,

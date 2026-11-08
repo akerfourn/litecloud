@@ -14,9 +14,7 @@ import { TransferPanel } from './transfer-panel';
 import { PreviewSettingsProvider } from './preview-settings';
 
 const AdminPage = lazy(() => import('./admin-page'));
-const SecurityPanel = lazy(() =>
-  import('./security-panel').then((module) => ({ default: module.SecurityPanel })),
-);
+const ProfilePage = lazy(() => import('./profile-page'));
 
 interface ThemeProps {
   dark: boolean;
@@ -47,11 +45,13 @@ function Home({
 }: ThemeProps & { user: User; onSignedOut: () => void; onUserChanged: (user: User) => void }) {
   const [view, setView] = useState<WorkspaceView>(() => {
     if (location.pathname === '/admin' && user.can_admin) return 'admin';
+    if (location.pathname === '/profile') return 'profile';
     return 'files';
   });
   useEffect(() => {
     function navigateBack() {
       if (location.pathname === '/admin' && user.can_admin) setView('admin');
+      else if (location.pathname === '/profile') setView('profile');
       else setView('files');
     }
     window.addEventListener('popstate', navigateBack);
@@ -61,6 +61,7 @@ function Home({
     if (next === 'admin' && !user.can_admin) return;
     let path = '/';
     if (next === 'admin') path = '/admin';
+    if (next === 'profile') path = '/profile';
     if (location.pathname !== path) history.pushState(null, '', path);
     setView(next);
   }
@@ -101,14 +102,10 @@ function Home({
     />
   );
   if (view === 'trash') content = <Trash onChanged={changed} />;
-  if (view === 'security')
+  if (view === 'profile')
     content = (
-      <Suspense fallback={<p role="status">Chargement de la sécurité…</p>}>
-        <SecurityPanel
-          isAdmin={user.is_admin}
-          onSessionChanged={refreshUser}
-          onPasswordChanged={onSignedOut}
-        />
+      <Suspense fallback={<p role="status">Chargement du profil…</p>}>
+        <ProfilePage user={user} onSessionChanged={refreshUser} onPasswordChanged={onSignedOut} />
       </Suspense>
     );
   if (view === 'admin' && user.can_admin)
