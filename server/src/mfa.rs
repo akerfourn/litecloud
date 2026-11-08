@@ -177,6 +177,26 @@ fn verify(db: &Connection, key: &crypto::Key, user: &str, code: &str, now: i64) 
     Ok(Check::Rejected)
 }
 
+pub(crate) fn confirmed_admin_action<T>(
+    db: &mut Connection,
+    key: &crypto::Key,
+    identity: &auth::Identity,
+    code: &str,
+    now: i64,
+    operation: impl FnOnce(&Connection) -> Result<T>,
+) -> Result<T> {
+    let transaction = db.transaction()?;
+    crate::admin::require_admin(&transaction, identity, now)?;
+    if let Err(error) = verify(&transaction, key, &identity.user.id, code, now)?.require_session() {
+        // Failed attempts must survive even though the requested modification is denied.
+        transaction.commit()?;
+        return Err(error);
+    }
+    let result = operation(&transaction)?;
+    transaction.commit()?;
+    Ok(result)
+}
+
 async fn password(
     state: &AppState,
     username: String,

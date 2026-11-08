@@ -21,6 +21,35 @@ l'en-tête. L'adresse `/profile` peut être ouverte directement ou rechargée. S
 code et ses styles ne sont chargés qu'à son ouverture. L'administration conserve
 son accès distinct et les mêmes exigences de rôle et de 2FA.
 
+## Confirmer une modification de l'administration
+
+À partir de 0.9.0, chaque enregistrement d'un quota ou des seuils d'aperçu
+demande un nouveau code à six chiffres de l'application d'authentification. La
+session reste ouverte ; le mot de passe n'est pas redemandé. Consulter les
+comptes, leurs quotas ou les réglages ne demande pas de confirmation.
+
+Le champ se trouve dans la modale d'édition. Un code incorrect conserve les
+modifications saisies et vide uniquement le champ de confirmation. Chaque code
+accepté ne peut servir qu'une fois, y compris s'il a servi à se connecter :
+attendre son renouvellement dans l'application avant un nouvel enregistrement.
+Les codes de secours restent réservés aux parcours de connexion et de
+récupération ; la confirmation d'administration utilise le code TOTP.
+
+L'API exige l'en-tête `X-LiteCloud-Admin-Code` sur chaque écriture admin, en
+plus de la session navigateur, du rôle, du 2FA et de la protection d'origine. Le
+code n'apparaît pas dans l'URL et ne doit pas être journalisé. Il n'est conservé
+ni dans le stockage du navigateur, ni sous forme lisible côté serveur. La
+vérification et la modification partagent une transaction SQLite : un échec
+d'écriture ne consomme pas le code. Deux requêtes concurrentes ne peuvent pas
+utiliser la même confirmation. Toute nouvelle écriture admin doit passer par
+`mfa::confirmed_admin_action`.
+
+Les échecs partagent le compteur 2FA du compte : après cinq codes incorrects, la
+vérification est bloquée cinq minutes, y compris sur une autre session ou après
+redémarrage. Ces règles reprennent le vérificateur TOTP existant et les
+principes d'usage unique de la
+[RFC 6238](https://www.rfc-editor.org/rfc/rfc6238#section-5.2).
+
 ## Mettre à jour une instance existante
 
 La première ouverture avec 0.6.0 migre SQLite au schéma 3. La version 0.7.0

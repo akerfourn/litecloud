@@ -13,6 +13,27 @@ use axum::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
+
+pub(crate) fn confirmation_code(headers: &HeaderMap) -> Result<Zeroizing<String>> {
+    let mut values = headers.get_all("x-litecloud-admin-code").iter();
+    let code = values.next().and_then(|value| value.to_str().ok());
+    if values.next().is_some() {
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "Indiquez un seul code 2FA.",
+        ));
+    }
+    let Some(code) =
+        code.filter(|code| code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()))
+    else {
+        return Err(AppError::new(
+            StatusCode::FORBIDDEN,
+            "Confirmez cette modification avec le code à 6 chiffres de votre application 2FA.",
+        ));
+    };
+    Ok(Zeroizing::new(code.to_owned()))
+}
 
 pub(crate) fn require_admin(db: &Connection, identity: &auth::Identity, now: i64) -> Result<()> {
     let allowed: bool = db.query_row(
@@ -133,23 +154,24 @@ pub async fn quota(
         return Err(AppError::bad_request("Quota invalide."));
     }
     let now = state.now();
+    let code = confirmation_code(&headers)?;
+    let key = state.mfa_key.clone();
     state
         .db
         .call(move |db| {
-            let transaction = db.transaction()?;
-            require_admin(&transaction, &identity, now)?;
-            let changed = transaction.execute(
-                "UPDATE users SET quota = ?1 WHERE username = ?2",
-                params![input.quota as i64, username],
-            )?;
-            if changed != 1 {
-                return Err(AppError::new(
-                    StatusCode::NOT_FOUND,
-                    "Utilisateur introuvable.",
-                ));
-            }
-            transaction.commit()?;
-            Ok(())
+            crate::mfa::confirmed_admin_action(db, &key, &identity, &code, now, |transaction| {
+                let changed = transaction.execute(
+                    "UPDATE users SET quota = ?1 WHERE username = ?2",
+                    params![input.quota as i64, username],
+                )?;
+                if changed != 1 {
+                    return Err(AppError::new(
+                        StatusCode::NOT_FOUND,
+                        "Utilisateur introuvable.",
+                    ));
+                }
+                Ok(())
+            })
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)

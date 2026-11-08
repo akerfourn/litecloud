@@ -257,6 +257,10 @@ const server = createServer(async (request, response) => {
   if (url.pathname === '/api/v1/admin/preview-settings' && request.method === 'PATCH') {
     let raw = '';
     for await (const chunk of request) raw += chunk;
+    if (request.headers['x-litecloud-admin-code'] !== '654321') {
+      json({ error: 'Code invalide ou déjà utilisé.' }, 403);
+      return;
+    }
     Object.assign(previewSettings, JSON.parse(raw));
     json(previewSettings);
     return;
@@ -328,6 +332,10 @@ const server = createServer(async (request, response) => {
   if (url.pathname === '/api/v1/admin/users/alex/quota' && request.method === 'PATCH') {
     let raw = '';
     for await (const chunk of request) raw += chunk;
+    if (request.headers['x-litecloud-admin-code'] !== '123456') {
+      json({ error: 'Code invalide ou déjà utilisé.' }, 403);
+      return;
+    }
     const update = JSON.parse(raw);
     adminUpdates.push(update);
     accounts.find((account) => account.username === 'alex').quota = update.quota;
@@ -670,6 +678,11 @@ async function evaluate(expression, userGesture = false) {
 }
 async function ready(expression) {
   return until(() => evaluate(expression), expression);
+}
+async function enterAdminCode(code) {
+  await ready("document.querySelector('dialog[open] [name=admin-code]:not(:disabled)') !== null");
+  await evaluate("document.querySelector('dialog[open] [name=admin-code]').focus()");
+  await command('Input.insertText', { text: code });
 }
 async function clickPreviewArrow(selector) {
   const bounds = await evaluate(`(() => {
@@ -1634,6 +1647,27 @@ try {
   await evaluate(
     `(() => { const form = document.querySelector('.admin-quota-dialog form'); const input = form.querySelector('[name=quota]'); input.value = '25'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); })()`,
   );
+  assert.deepEqual(
+    adminUpdates,
+    [],
+    'A quota change must wait for explicit second-factor confirmation',
+  );
+  await enterAdminCode('000000');
+  await evaluate("document.querySelector('.admin-quota-dialog form').requestSubmit()");
+  await ready("document.querySelector('.admin-quota-dialog [role=alert]') !== null");
+  assert.deepEqual(adminUpdates, [], 'An incorrect second factor must not change the quota');
+  assert.equal(
+    await evaluate("document.querySelector('.admin-quota-dialog [name=quota]').value"),
+    '25',
+  );
+  assert.equal(
+    await evaluate("document.querySelector('.admin-quota-dialog [name=admin-code]').value"),
+    '',
+  );
+  await ready("document.activeElement.name === 'admin-code'");
+  await screenshot('admin-quota-second-factor-mobile.png', '.admin-quota-dialog');
+  await enterAdminCode('123456');
+  await evaluate("document.querySelector('.admin-quota-dialog form').requestSubmit()");
   await ready("document.querySelector('.admin-saved') !== null");
   assert.deepEqual(adminUpdates, [{ quota: 26843545600 }]);
   await ready(
@@ -1660,6 +1694,28 @@ try {
     form.querySelector('[name=text]').value = '0.5';
     form.requestSubmit();
   })()`);
+  assert.equal(
+    previewSettings.image_auto_bytes,
+    0,
+    'Preview settings must wait for second-factor confirmation',
+  );
+  await enterAdminCode('123456');
+  await evaluate(
+    "document.querySelector('#preview-settings-title').closest('form').requestSubmit()",
+  );
+  await ready(
+    "document.querySelector('#preview-settings-title').closest('dialog').querySelector('[role=alert]') !== null",
+  );
+  assert.equal(
+    previewSettings.image_auto_bytes,
+    0,
+    'A previous confirmation must not authorize another action',
+  );
+  await screenshot('admin-preview-second-factor.png', 'dialog[open]:has(#preview-settings-title)');
+  await enterAdminCode('654321');
+  await evaluate(
+    "document.querySelector('#preview-settings-title').closest('form').requestSubmit()",
+  );
   await ready(
     "document.querySelector('#preview-settings-title') === null && document.querySelector('.admin-preview-settings').textContent.includes('enregistrés')",
   );

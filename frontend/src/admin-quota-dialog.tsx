@@ -3,6 +3,7 @@ import { api, errorMessage, formatSize, formString } from './api';
 import { Icon } from './icons';
 import type { AdminAccount, AdminUsage } from './admin-accounts';
 import { quotaBytes } from './admin-quota';
+import { AdminConfirmation } from './admin-confirmation';
 
 export function AdminQuotaDialog({
   account,
@@ -16,9 +17,13 @@ export function AdminQuotaDialog({
   onSaved: (username: string, quota: number) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const confirmation = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(String(account.quota / 1024 ** 3));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (!busy && error !== '') confirmation.current?.focus();
+  }, [busy, error]);
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -51,9 +56,12 @@ export function AdminQuotaDialog({
     setBusy(true);
     setError('');
     try {
+      const code = confirmation.current?.value ?? '';
+      if (confirmation.current !== null) confirmation.current.value = '';
       await api(`/admin/users/${encodeURIComponent(account.username)}/quota`, {
         method: 'PATCH',
         body: JSON.stringify({ quota }),
+        headers: { 'X-LiteCloud-Admin-Code': code },
       });
       onSaved(account.username, quota);
       close();
@@ -122,6 +130,7 @@ export function AdminQuotaDialog({
           />
         </label>
         <p className="muted admin-quota-explanation">{explanation}</p>
+        <AdminConfirmation busy={busy} inputRef={confirmation} />
         {errorContent}
         <div className="button-row">
           <button type="button" onClick={close} disabled={busy}>

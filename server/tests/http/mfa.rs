@@ -1,6 +1,31 @@
 use super::*;
 use totp_rs::{Builder, Secret};
 
+#[path = "mfa/admin_confirmation.rs"]
+mod admin_confirmation;
+
+async fn admin_change(
+    f: &Fixture,
+    credential: &str,
+    path: &str,
+    input: Value,
+    code: &str,
+) -> Response {
+    f.send(
+        "PATCH",
+        path,
+        credential,
+        &[
+            ("origin", ORIGIN),
+            ("x-litecloud-request", "1"),
+            ("content-type", "application/json"),
+            ("x-litecloud-admin-code", code),
+        ],
+        input.to_string(),
+    )
+    .await
+}
+
 async fn preview_settings(f: &Fixture, cookie: &str, input: Value) -> Response {
     f.send(
         "PATCH",
@@ -48,7 +73,7 @@ async fn test_preview_settings_should_require_admin_mfa_and_keep_limits_availabl
         preview_settings(&f, &alice, input.clone()).await.status(),
         StatusCode::FORBIDDEN
     );
-    enroll(&f, &mut alice).await;
+    let (secret, _) = enroll(&f, &mut alice).await;
     let token = f.token(&alice).await;
     assert_eq!(
         preview_settings(&f, &token, input.clone()).await.status(),
@@ -66,7 +91,16 @@ async fn test_preview_settings_should_require_admin_mfa_and_keep_limits_availabl
         .status(),
         StatusCode::FORBIDDEN
     );
-    let saved = preview_settings(&f, &alice, input.clone()).await;
+    f.now.fetch_add(30, Ordering::SeqCst);
+    let code = otp(&secret, f.now.load(Ordering::SeqCst));
+    let saved = admin_change(
+        &f,
+        &alice,
+        "/api/v1/admin/preview-settings",
+        input.clone(),
+        &code,
+    )
+    .await;
     assert_eq!(saved.status(), StatusCode::OK);
     assert_eq!(json_body(saved).await, input);
     assert_eq!(
@@ -322,7 +356,7 @@ async fn test_admin_should_require_the_role_active_totp_and_a_verified_browser_s
             .status(),
         StatusCode::FORBIDDEN
     );
-    enroll(&f, &mut alice).await;
+    let (secret, _) = enroll(&f, &mut alice).await;
     let me = json_body(f.send("GET", "/api/v1/auth/me", &alice, &[], "").await).await;
     assert_eq!(me["can_admin"], true);
     let response = f.send("GET", "/api/v1/admin/users", &alice, &[], "").await;
@@ -346,10 +380,18 @@ async fn test_admin_should_require_the_role_active_totp_and_a_verified_browser_s
             .status(),
         StatusCode::UNPROCESSABLE_ENTITY
     );
+    f.now.fetch_add(30, Ordering::SeqCst);
+    let code = otp(&secret, f.now.load(Ordering::SeqCst));
     assert_eq!(
-        patch_quota(&f, &alice, json!({"quota": 512}))
-            .await
-            .status(),
+        admin_change(
+            &f,
+            &alice,
+            "/api/v1/admin/users/bob/quota",
+            json!({"quota": 512}),
+            &code
+        )
+        .await
+        .status(),
         StatusCode::NO_CONTENT
     );
     let bob_me = json_body(f.send("GET", "/api/v1/auth/me", &bob, &[], "").await).await;

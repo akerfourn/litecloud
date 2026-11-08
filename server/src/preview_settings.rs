@@ -50,22 +50,23 @@ pub async fn update(
         ));
     }
     let now = state.now();
+    let code = admin::confirmation_code(&headers)?;
+    let key = state.mfa_key.clone();
     state
         .db
         .call(move |db| {
-            let transaction = db.transaction()?;
-            admin::require_admin(&transaction, &identity, now)?;
-            transaction.execute(
-                "UPDATE preview_settings SET image_auto_bytes = ?1, pdf_auto_bytes = ?2,
+            crate::mfa::confirmed_admin_action(db, &key, &identity, &code, now, |transaction| {
+                transaction.execute(
+                    "UPDATE preview_settings SET image_auto_bytes = ?1, pdf_auto_bytes = ?2,
              text_auto_bytes = ?3 WHERE id = 1",
-                params![
-                    input.image_auto_bytes as i64,
-                    input.pdf_auto_bytes as i64,
-                    input.text_auto_bytes as i64
-                ],
-            )?;
-            transaction.commit()?;
-            Ok(Json(input))
+                    params![
+                        input.image_auto_bytes as i64,
+                        input.pdf_auto_bytes as i64,
+                        input.text_auto_bytes as i64
+                    ],
+                )?;
+                Ok(Json(input))
+            })
         })
         .await
 }

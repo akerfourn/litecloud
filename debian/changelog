@@ -1,5 +1,7 @@
 litecloud (0.9.0-1) UNRELEASED; urgency=medium
 
+  * Require a fresh authenticator code for each administration write.
+  * Atomically consume confirmations with writes and persist failed attempts.
   * Provide perceptible refresh feedback without delaying file list updates.
   * Keep refresh controls busy until requests finish and avoid duplicate loads.
   * Group account details and security controls in a lazy-loaded profile page.

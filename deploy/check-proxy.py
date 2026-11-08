@@ -24,6 +24,13 @@ CLIENT = urllib.request.build_opener(
 )
 
 
+def totp_code(secret: bytes, counter: int) -> str:
+    """Generate a code for the isolated authenticator fixture."""
+    hashed = hmac.digest(secret, counter.to_bytes(8, 'big'), 'sha1')
+    offset = hashed[-1] & 15
+    return str((int.from_bytes(hashed[offset:offset + 4], 'big') & 0x7fffffff) % 1000000).zfill(6)
+
+
 def request(
     path: str,
     method: str = 'GET',
@@ -145,9 +152,7 @@ with request('/api/v1/auth/totp/setup', 'POST', json.dumps({
 encoded_secret = setup['secret']
 secret = base64.b32decode(encoded_secret + '=' * (-len(encoded_secret) % 8))
 counter = int(time.time()) // 30
-hashed = hmac.digest(secret, counter.to_bytes(8, 'big'), 'sha1')
-offset = hashed[-1] & 15
-code = str((int.from_bytes(hashed[offset:offset + 4], 'big') & 0x7fffffff) % 1000000).zfill(6)
+code = totp_code(secret, counter)
 previous_cookie = browser_headers['Cookie']
 with request('/api/v1/auth/totp/confirm', 'POST', json.dumps({
     'code': code,
@@ -162,10 +167,26 @@ with request('/api/v1/auth/me', headers=browser_headers) as response:
 with request('/api/v1/admin/users', headers=browser_headers) as response:
     accounts = json.load(response)
     assert any(account['username'] == 'fixture' for account in accounts)
-with request('/api/v1/admin/users/fixture/quota', 'PATCH', json.dumps({
-    'quota': 20 * 1024 ** 3,
-}).encode(), browser_headers) as response:
+quota_body = json.dumps({'quota': 20 * 1024 ** 3}).encode()
+try:
+    request('/api/v1/admin/users/fixture/quota', 'PATCH', quota_body, browser_headers)
+except urllib.error.HTTPError as error:
+    assert error.code == 403
+else:
+    raise AssertionError('Admin writes must require a fresh second factor')
+confirmation_headers = dict(browser_headers)
+# The next step is within the authenticator's accepted clock tolerance.
+confirmation_code = totp_code(secret, max(counter + 1, int(time.time()) // 30))
+confirmation_headers['X-LiteCloud-Admin-Code'] = confirmation_code
+with request('/api/v1/admin/users/fixture/quota', 'PATCH', quota_body, confirmation_headers) as response:
     assert response.status == 204
+    assert 'Set-Cookie' not in response.headers
+try:
+    request('/api/v1/admin/users/fixture/quota', 'PATCH', quota_body, confirmation_headers)
+except urllib.error.HTTPError as error:
+    assert error.code == 403
+else:
+    raise AssertionError('An admin confirmation code must not be replayed')
 
 login_headers = dict(browser_headers)
 del login_headers['Cookie']
@@ -186,6 +207,7 @@ access_log = Path('/var/log/nginx/litecloud-access.log').read_text(encoding='utf
 assert 'proxy-check' not in access_log and token not in access_log
 assert 'fixture' not in access_log
 assert setup['secret'] not in access_log and recovery[0] not in access_log
+assert confirmation_code not in access_log
 assert observed_streaming
 print('nginx Unix filename round-trip checks passed.')
 print('nginx TLS, login, streaming chunked upload, range download and CSRF checks passed.')

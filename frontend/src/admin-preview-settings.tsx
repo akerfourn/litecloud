@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import { api, errorMessage, formString } from './api';
 import { Icon } from './icons';
 import { usePreviewSettings, type PreviewSettings } from './preview-settings';
+import { AdminConfirmation } from './admin-confirmation';
 
 const MIB = 1024 * 1024;
 
@@ -23,8 +24,12 @@ function PreviewSettingsDialog({
   onSaved: (settings: PreviewSettings) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const confirmation = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useEffect(() => {
+    if (!busy && error !== '') confirmation.current?.focus();
+  }, [busy, error]);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
@@ -37,7 +42,7 @@ function PreviewSettingsDialog({
   }
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (!(event.currentTarget instanceof HTMLFormElement)) return;
+    if (busy || !(event.currentTarget instanceof HTMLFormElement)) return;
     const data = new FormData(event.currentTarget);
     setError('');
     setBusy(true);
@@ -47,9 +52,12 @@ function PreviewSettingsDialog({
         pdf_auto_bytes: parsePreviewLimit(formString(data, 'pdf'), 100),
         text_auto_bytes: parsePreviewLimit(formString(data, 'text'), 4),
       };
+      const code = confirmation.current?.value ?? '';
+      if (confirmation.current !== null) confirmation.current.value = '';
       const saved = await api<PreviewSettings>('/admin/preview-settings', {
         method: 'PATCH',
         body: JSON.stringify(input),
+        headers: { 'X-LiteCloud-Admin-Code': code },
       });
       onSaved(saved);
       onClose();
@@ -114,6 +122,7 @@ function PreviewSettingsDialog({
             />
           </label>
         </fieldset>
+        <AdminConfirmation busy={busy} inputRef={confirmation} />
         {feedback}
         <div className="button-row">
           <button type="button" onClick={onClose} disabled={busy}>
