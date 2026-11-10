@@ -191,6 +191,10 @@ pub(crate) fn set_role(db: &mut Connection, username: &str, enabled: bool) -> Re
         "UPDATE users SET is_admin = ?1 WHERE id = ?2",
         params![enabled, id],
     )?;
+    transaction.execute(
+        "DELETE FROM account_links WHERE user_id = ?1 OR issuer_id = ?1",
+        [&id],
+    )?;
     transaction.execute("DELETE FROM sessions WHERE user_id = ?1", [&id])?;
     transaction.execute("DELETE FROM login_challenges WHERE user_id = ?1", [&id])?;
     transaction.execute("DELETE FROM login_flows WHERE user_id = ?1", [&id])?;

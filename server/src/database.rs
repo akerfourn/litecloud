@@ -142,7 +142,7 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
         transaction.commit()?;
-    } else if version > 6 {
+    } else if version > 7 {
         return Err(AppError::bad_request(
             "Version de base SQLite non prise en charge.",
         ));
@@ -170,6 +170,11 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
     if version < 6 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/006_storage_usage.sql"))?;
+        transaction.commit()?;
+    }
+    if version < 7 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(include_str!("../migrations/007_account_links.sql"))?;
         transaction.commit()?;
     }
     // Opening storage removes abandoned temporary uploads before the worker starts.

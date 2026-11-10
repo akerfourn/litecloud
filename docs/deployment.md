@@ -19,7 +19,7 @@ défaut sous Windows. Il télécharge les images officielles Node/Rust et les
 dépendances verrouillées, compile le web, exécute les tests Rust sous Linux et
 vérifie l'installation, la connexion HTTP et la conservation des données lors
 d'une réinstallation, mise à jour et désinstallation avant d'exporter
-`target/packages/litecloud_0.8.1-1_amd64.deb`. Le contexte Docker contient une
+`target/packages/litecloud_0.9.0-1_amd64.deb`. Le contexte Docker contient une
 liste explicite de sources ; ni `data/`, ni `.env`, ni `.git`, ni les exports
 personnels ne sont envoyés au constructeur.
 
@@ -40,7 +40,7 @@ manuelle `litecloud-linux.tar.gz`, distincte du `.deb`.
 Sur le serveur Debian/Ubuntu compatible, après transfert du paquet :
 
 ```sh
-sudo apt install ./litecloud_0.8.1-1_amd64.deb
+sudo apt install ./litecloud_0.9.0-1_amd64.deb
 sudoedit /etc/litecloud/litecloud.env
 ```
 
@@ -234,7 +234,7 @@ Les versions du paquet sont déclarées dans `debian/changelog` ; incrémenter l
 version avant de distribuer une nouvelle construction. Même nom/version ne
 constituent pas une politique de mise à jour.
 
-La version `0.8.1-1` correspond à LiteCloud `0.8.1`, première révision Debian.
+La version `0.9.0-1` correspond à LiteCloud `0.9.0`, première révision Debian.
 La version applicative est alignée dans les manifestes Cargo et npm et leurs
 fichiers de verrouillage. Les révisions `-2`, `-3`, etc. servent aux corrections
 du paquet sans nouvelle version applicative. La construction vérifie que le
@@ -265,7 +265,7 @@ préserver la base avant migration en suivant la
 L'installation du paquet demande ensuite :
 
 ```sh
-sudo apt install ./litecloud_0.8.1-1_amd64.deb
+sudo apt install ./litecloud_0.9.0-1_amd64.deb
 ```
 
 Ne pas arrêter manuellement un service que l'on souhaite retrouver actif après
@@ -288,6 +288,11 @@ En 0.8.0, les [réglages d'aperçu](previews.md) ajoutent le schéma 5 et les
 [totaux de stockage persistants](storage-usage.md) le schéma 6. Les tailles de
 dossiers déjà mesurées sont conservées. Préserver la base et sa clé MFA avant
 installation ; un binaire 0.7.x ne peut pas ouvrir le schéma 6.
+
+En 0.9.0, les [invitations et récupérations par lien](account-links.md) ajoutent
+le schéma 7. Préserver la base et la clé MFA avant installation ; un binaire
+0.8.x ne peut pas ouvrir ce schéma. Aucun service d'email n'est requis. Les
+liens utilisent l'origine configurée dans `LITECLOUD_PUBLIC_URL`.
 
 `apt remove litecloud` conserve la configuration ; `apt purge litecloud` retire
 les conffiles. Aucun script ne supprime le stockage ou le compte système, ni ne

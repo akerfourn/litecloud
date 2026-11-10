@@ -2,6 +2,54 @@
   max-width: 1200px;
   margin: 0 auto;
 }
+.admin-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.admin-account-links {
+  margin-top: 26px;
+}
+.admin-account-links h2 {
+  font-size: 16px;
+}
+.admin-pending-links {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0 0;
+}
+.admin-pending-links li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.admin-pending-links li > div {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-pending-links strong {
+  font-size: 13px;
+}
+.admin-pending-links .muted {
+  font-size: 11px;
+}
+.admin-generated-link {
+  display: grid;
+  gap: 18px;
+}
+.admin-generated-link input {
+  width: 100%;
+  font-size: 12px;
+}
+.admin-link-dialog > h2 {
+  margin-bottom: 20px;
+}
 .admin-confirmation {
   padding-top: 18px;
   border-top: 1px solid var(--line);
@@ -120,16 +168,16 @@
   text-transform: uppercase;
 }
 .admin-users-table th:first-child {
-  width: 32%;
+  width: 30%;
 }
 .admin-users-table th:nth-child(2) {
-  width: 24%;
+  width: 22%;
 }
 .admin-users-table th:nth-child(3) {
   width: 36%;
 }
 .admin-users-table th:last-child {
-  width: 8%;
+  width: 12%;
 }
 .admin-account + .admin-account {
   border-top: 1px solid var(--line);

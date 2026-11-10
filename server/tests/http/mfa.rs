@@ -1,6 +1,8 @@
 use super::*;
 use totp_rs::{Builder, Secret};
 
+#[path = "mfa/account_links.rs"]
+mod account_links;
 #[path = "mfa/admin_confirmation.rs"]
 mod admin_confirmation;
 

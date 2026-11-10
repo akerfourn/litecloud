@@ -219,6 +219,12 @@ de la préférence de mouvements réduits. La page **Mon profil** est contrôlé
 chargement différé, après rechargement de `/profile` et pendant la configuration
 du second facteur.
 
+Les parcours d'invitation et de récupération sont vérifiés avec des liens
+fictifs : génération et révocation avec 2FA, choix du mot de passe, maintien du
+second facteur du compte, ouverture de plusieurs fragments dans le même onglet
+et absence de jeton dans les URL des requêtes HTTP. Ces tests ne modifient pas
+le presse-papiers du PC.
+
 Ce scénario complète les tests de l'API réelle ; il ne remplace pas les tests
 d'intégration du backend ni les essais des applications Nextcloud. Il reste
 séparé de `npm run check` pour ne pas imposer un navigateur aux contributeurs.

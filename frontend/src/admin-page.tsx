@@ -7,11 +7,25 @@ import { AdminQuotaDialog } from './admin-quota-dialog';
 import './admin.css';
 import { AdminPreviewSettings } from './admin-preview-settings';
 import { RefreshButton } from './refresh-button';
+import { AdminAccountLinks } from './admin-account-links';
+import type { AccountLinkAction } from './account-links';
 
 export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => void }) {
   const { accounts, usage, loading, refreshing, error, refresh, updateQuota } = useAdminAccounts();
   const [editing, setEditing] = useState<AdminAccount | null>(null);
   const [message, setMessage] = useState('');
+  const [linkAction, setLinkAction] = useState<AccountLinkAction | null>(null);
+  const [linksRevision, setLinksRevision] = useState(0);
+  function invite() {
+    setLinkAction({ kind: 'invite' });
+  }
+  function resetPassword(account: AdminAccount) {
+    setLinkAction({ kind: 'password_reset', username: account.username });
+  }
+  function refreshAll() {
+    refresh();
+    setLinksRevision((value) => value + 1);
+  }
 
   function edit(account: AdminAccount) {
     setMessage('');
@@ -48,6 +62,7 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
                 account={account}
                 usage={usage.get(account.username)}
                 onEdit={edit}
+                onResetPassword={resetPassword}
               />
             ))}
           </tbody>
@@ -90,10 +105,16 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
           <p className="eyebrow">VOTRE SERVEUR, VOS RÈGLES</p>
           <h1>Administration</h1>
         </div>
-        <span className="admin-access">
-          <Icon name="shield" />
-          Accès protégé par 2FA
-        </span>
+        <div className="admin-heading-actions">
+          <span className="admin-access">
+            <Icon name="shield" />
+            Accès protégé par 2FA
+          </span>
+          <button className="primary" onClick={invite}>
+            <Icon name="plus" />
+            Inviter une personne
+          </button>
+        </div>
       </div>
       <div className="admin-toolbar">
         <div>
@@ -104,7 +125,7 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
         </div>
         <RefreshButton
           loading={refreshing}
-          onRefresh={refresh}
+          onRefresh={refreshAll}
           label="Actualiser les utilisateurs"
         />
       </div>
@@ -116,6 +137,7 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
         conserve les fichiers existants.
       </p>
       {dialog}
+      <AdminAccountLinks action={linkAction} onAction={setLinkAction} revision={linksRevision} />
       <AdminPreviewSettings />
     </section>
   );

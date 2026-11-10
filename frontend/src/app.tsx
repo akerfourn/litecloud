@@ -12,9 +12,11 @@ import { Brand } from './icons';
 import { ThemeButton, Workspace, type WorkspaceView } from './workspace';
 import { TransferPanel } from './transfer-panel';
 import { PreviewSettingsProvider } from './preview-settings';
+import { accessToken } from './account-links';
 
 const AdminPage = lazy(() => import('./admin-page'));
 const ProfilePage = lazy(() => import('./profile-page'));
+const AccountAccess = lazy(() => import('./account-access'));
 
 interface ThemeProps {
   dark: boolean;
@@ -146,11 +148,28 @@ function Home({
 }
 
 function Application({ dark, onTheme }: ThemeProps) {
+  const [access, setAccess] = useState(() => {
+    if (location.pathname !== '/access') return null;
+    const token = accessToken(location.hash);
+    history.replaceState(null, '', location.pathname + location.search);
+    return { token };
+  });
+  useEffect(() => {
+    function receiveAccessLink() {
+      if (location.pathname !== '/access' || location.hash === '') return;
+      const token = accessToken(location.hash);
+      history.replaceState(null, '', location.pathname + location.search);
+      setAccess({ token });
+    }
+    window.addEventListener('hashchange', receiveAccessLink);
+    return () => window.removeEventListener('hashchange', receiveAccessLink);
+  }, []);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [flow, setFlow] = useState(() => new URLSearchParams(location.hash.slice(1)).get('flow'));
   useEffect(() => {
+    if (access !== null) return;
     if (location.hash !== '') history.replaceState(null, '', location.pathname + location.search);
     const controller = new AbortController();
     void api<User>('/auth/me', { signal: controller.signal })
@@ -184,7 +203,13 @@ function Application({ dark, onTheme }: ThemeProps) {
     setFlow(null);
   }
   let content = <Login onLogin={signedIn} />;
-  if (loading)
+  if (access !== null)
+    content = (
+      <Suspense fallback={<p role="status">Ouverture du lien…</p>}>
+        <AccountAccess key={access.token ?? 'invalid'} token={access.token} />
+      </Suspense>
+    );
+  else if (loading)
     content = (
       <div className="boot-state" role="status">
         <span className="spinner" />

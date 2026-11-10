@@ -361,6 +361,10 @@ pub async fn replace_password(
 }
 
 pub(crate) fn revoke_user_access(db: &rusqlite::Connection, id: &str) -> Result<()> {
+    db.execute(
+        "DELETE FROM account_links WHERE user_id = ?1 OR issuer_id = ?1",
+        [id],
+    )?;
     db.execute("DELETE FROM sessions WHERE user_id = ?1", [id])?;
     db.execute("DELETE FROM app_tokens WHERE user_id = ?1", [id])?;
     db.execute("DELETE FROM login_flows WHERE user_id = ?1", [id])?;

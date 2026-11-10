@@ -179,6 +179,11 @@ let loggedIn = true;
 let mfaEnabled = false;
 const assetRequests = [];
 const adminUpdates = [];
+const accountLinks = new Map();
+const linkConfirmations = new Set();
+const linkAcceptances = [];
+const requestPaths = [];
+let accountLinkSequence = 0;
 const usageRequests = [];
 let failUsage = false;
 let adminListRequests = 0;
@@ -240,11 +245,90 @@ const server = createServer(async (request, response) => {
   response.setHeader('Content-Security-Policy', policy);
   response.setHeader('X-Content-Type-Options', 'nosniff');
   const url = new URL(request.url, 'http://127.0.0.1');
+  requestPaths.push(url.pathname + url.search);
   if (url.pathname.startsWith('/assets/') || (development && url.pathname.startsWith('/src/')))
     assetRequests.push(url.pathname);
   function json(data, status = 200) {
     response.writeHead(status, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify(data));
+  }
+  if (url.pathname === '/api/v1/admin/account-links') {
+    if (!mfaEnabled) {
+      json({ error: 'Accès refusé.' }, 403);
+      return;
+    }
+    if (request.method === 'GET') {
+      json(Array.from(accountLinks.values()).map((record) => record.info));
+      return;
+    }
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const code = request.headers['x-litecloud-admin-code'];
+    if (!/^24681[0-9]$/.test(code ?? '') || linkConfirmations.has(code)) {
+      json({ error: 'Code invalide ou déjà utilisé.' }, 403);
+      return;
+    }
+    linkConfirmations.add(code);
+    const input = JSON.parse(raw);
+    const token = String(++accountLinkSequence).padStart(64, '0');
+    const account = accounts.find((account) => account.username === input.username);
+    const info = {
+      id: `link-${accountLinkSequence}`,
+      purpose: input.purpose,
+      username: input.username,
+      quota: input.quota ?? account.quota,
+      created_at: modified,
+      expires_at: modified + 60 * 86400,
+      second_factor_required: account?.two_factor_enabled ?? false,
+    };
+    for (const [oldToken, record] of accountLinks) {
+      if (record.info.username === input.username && record.info.purpose === input.purpose)
+        accountLinks.delete(oldToken);
+    }
+    accountLinks.set(token, { info });
+    json({ url: `${origin}/access#token=${token}`, expires_at: info.expires_at });
+    return;
+  }
+  if (url.pathname.startsWith('/api/v1/admin/account-links/') && request.method === 'DELETE') {
+    const code = request.headers['x-litecloud-admin-code'];
+    if (!/^24681[0-9]$/.test(code ?? '') || linkConfirmations.has(code)) {
+      json({ error: 'Code invalide ou déjà utilisé.' }, 403);
+      return;
+    }
+    linkConfirmations.add(code);
+    const id = url.pathname.split('/').at(-1);
+    for (const [token, record] of accountLinks) {
+      if (record.info.id === id) accountLinks.delete(token);
+    }
+    response.writeHead(204);
+    response.end();
+    return;
+  }
+  if (
+    url.pathname === '/api/v1/account-links/inspect' ||
+    url.pathname === '/api/v1/account-links/accept'
+  ) {
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const input = JSON.parse(raw);
+    const record = accountLinks.get(input.token);
+    if (record === undefined) {
+      json({ error: 'Ce lien est invalide, expiré ou déjà utilisé.' }, 410);
+      return;
+    }
+    if (url.pathname.endsWith('/inspect')) {
+      json(record.info);
+      return;
+    }
+    if (record.info.second_factor_required && input.code !== '112233') {
+      json({ error: 'Code invalide ou déjà utilisé.' }, 403);
+      return;
+    }
+    linkAcceptances.push({ username: record.info.username, purpose: record.info.purpose });
+    accountLinks.delete(input.token);
+    response.writeHead(204);
+    response.end();
+    return;
   }
   if (url.pathname === '/api/v1/server') {
     json({ name: 'LiteCloud', version: '0.9.0' });
@@ -586,7 +670,12 @@ const server = createServer(async (request, response) => {
   }
   try {
     let path = resolve(dist, `.${decodeURIComponent(url.pathname)}`);
-    if (url.pathname === '/' || url.pathname === '/admin' || url.pathname === '/profile')
+    if (
+      url.pathname === '/' ||
+      url.pathname === '/admin' ||
+      url.pathname === '/profile' ||
+      url.pathname === '/access'
+    )
       path = join(dist, 'index.html');
     if (!path.startsWith(dist + sep)) {
       response.writeHead(404);
@@ -683,6 +772,143 @@ async function enterAdminCode(code) {
   await ready("document.querySelector('dialog[open] [name=admin-code]:not(:disabled)') !== null");
   await evaluate("document.querySelector('dialog[open] [name=admin-code]').focus()");
   await command('Input.insertText', { text: code });
+}
+async function generateAccountLink(username, code, invite = false) {
+  if (invite) {
+    await evaluate(
+      "Array.from(document.querySelectorAll('.admin-heading-actions button')).find(button => button.textContent.includes('Inviter')).click()",
+    );
+  } else {
+    await evaluate(
+      `document.querySelector('[aria-label="Générer un lien de réinitialisation pour ${username}"]').click()`,
+    );
+  }
+  await ready("document.querySelector('.admin-link-dialog[open]') !== null");
+  if (invite) {
+    await evaluate(`(() => {
+      const form = document.querySelector('.admin-link-dialog form');
+      form.querySelector('[name=username]').value = ${JSON.stringify(username)};
+      form.querySelector('[name=quota]').value = '25';
+    })()`);
+  }
+  const before = accountLinks.size;
+  await evaluate("document.querySelector('.admin-link-dialog form').requestSubmit()");
+  assert.equal(
+    accountLinks.size,
+    before,
+    'Issuing an access link requires an explicit admin confirmation',
+  );
+  await enterAdminCode(code);
+  await evaluate("document.querySelector('.admin-link-dialog form').requestSubmit()");
+  await ready("document.querySelector('.admin-generated-link [name=access-link]') !== null");
+  const link = await evaluate("document.querySelector('[name=access-link]').value");
+  assert.equal(new URL(link).search, '');
+  assert(new URL(link).hash.startsWith('#token='));
+  await screenshot('admin-generated-access-link.png', '.admin-link-dialog');
+  await evaluate("document.querySelector('.admin-generated-link .button-row button').click()");
+  await ready("document.querySelector('.admin-link-dialog') === null");
+  return link;
+}
+
+async function checkAccountLinks() {
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await command('Page.navigate', { url: `${origin}/admin` });
+  await ready("document.querySelectorAll('.admin-account').length === 3");
+  const invitation = await generateAccountLink('charlie', '246810', true);
+  await ready(
+    "document.querySelector('.admin-pending-links')?.textContent.includes('charlie') === true",
+  );
+  const reset = await generateAccountLink('camille', '246811');
+  await ready("document.querySelectorAll('.admin-pending-links li').length === 2");
+  await evaluate(
+    'document.querySelector(\'[aria-label="Révoquer le lien pour charlie"]\').click()',
+  );
+  await ready("document.querySelector('.admin-link-dialog[open] form') !== null");
+  await enterAdminCode('246812');
+  await evaluate("document.querySelector('.admin-link-dialog form').requestSubmit()");
+  await ready(
+    "document.querySelectorAll('.admin-pending-links li').length === 1 && document.querySelector('.admin-link-dialog') === null",
+  );
+  const secondInvitation = await generateAccountLink('charlie', '246813', true);
+  await command('Page.navigate', { url: invitation });
+  await ready("document.querySelector('.account-access [role=alert]') !== null");
+  assert.equal(
+    await evaluate('location.hash'),
+    '',
+    'The secret must be removed from the address bar',
+  );
+  assert.equal(await evaluate("document.querySelector('.account-access form') === null"), true);
+  await command('Page.navigate', { url: secondInvitation });
+  await ready("document.querySelector('.account-access form') !== null");
+  assert.equal(await evaluate('location.hash'), '');
+  assert.equal(await evaluate('location.search'), '');
+  assert.equal(
+    await evaluate("document.querySelector('.account-access .notice strong').textContent"),
+    'charlie',
+  );
+  assert.equal(linkAcceptances.length, 0, 'Inspecting a link must not create a user');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  await screenshot('invitation-mobile.png');
+  await evaluate(`(() => {
+    const form = document.querySelector('.account-access form');
+    form.querySelector('[name=password]').value = 'fictional-password-1234';
+    form.querySelector('[name=confirm]').value = 'different-password'; form.requestSubmit();
+  })()`);
+  await ready(
+    "document.querySelector('.account-access [role=alert]')?.textContent.includes('diffèrent') === true",
+  );
+  assert.equal(linkAcceptances.length, 0);
+  await evaluate(`(() => {
+    const form = document.querySelector('.account-access form');
+    form.querySelector('[name=confirm]').value = 'fictional-password-1234'; form.requestSubmit();
+  })()`);
+  await ready(
+    "document.querySelector('#account-access-title')?.textContent.includes('enregistré') === true",
+  );
+  assert.deepEqual(linkAcceptances, [{ username: 'charlie', purpose: 'invite' }]);
+  await command('Page.navigate', { url: reset });
+  await ready("document.querySelector('.account-access [name=code]') !== null");
+  await evaluate(`(() => {
+    const form = document.querySelector('.account-access form');
+    form.querySelector('[name=password]').value = 'another-fictional-password';
+    form.querySelector('[name=confirm]').value = 'another-fictional-password';
+    form.querySelector('[name=code]').value = '000000'; form.requestSubmit();
+  })()`);
+  await ready("document.querySelector('.account-access [role=alert]') !== null");
+  assert.equal(
+    linkAcceptances.length,
+    1,
+    'Resetting a protected account requires its existing second factor',
+  );
+  await screenshot('reset-password-mobile.png');
+  await evaluate(`(() => {
+    const form = document.querySelector('.account-access form');
+    form.querySelector('[name=code]').value = '112233'; form.requestSubmit();
+  })()`);
+  await ready(
+    "document.querySelector('#account-access-title')?.textContent.includes('enregistré') === true",
+  );
+  assert.deepEqual(linkAcceptances[1], { username: 'camille', purpose: 'password_reset' });
+  for (const link of [invitation, secondInvitation, reset]) {
+    const token = new URLSearchParams(new URL(link).hash.slice(1)).get('token');
+    assert(
+      requestPaths.every((path) => !path.includes(token)),
+      'No request URL may contain an access token',
+    );
+  }
+  await command('Page.navigate', { url: origin });
+  await ready("document.querySelector('.workspace') !== null");
 }
 async function clickPreviewArrow(selector) {
   const bounds = await evaluate(`(() => {
@@ -2014,6 +2240,7 @@ try {
   );
   await evaluate("document.querySelector('.preview-close').click()");
   await checkGalleryNavigation();
+  await checkAccountLinks();
   loggedIn = false;
   await command('Emulation.setDeviceMetricsOverride', {
     width: 1440,

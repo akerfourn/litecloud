@@ -21,6 +21,22 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/auth/totp/confirm", post(mfa::confirm))
         .route("/v1/auth/totp/disable", post(mfa::disable))
         .route("/v1/admin/users", get(admin::users))
+        .route(
+            "/v1/admin/account-links",
+            get(crate::account_links::list).post(crate::account_links::create),
+        )
+        .route(
+            "/v1/admin/account-links/{id}",
+            delete(crate::account_links::revoke),
+        )
+        .route(
+            "/v1/account-links/inspect",
+            post(crate::account_links::inspect),
+        )
+        .route(
+            "/v1/account-links/accept",
+            post(crate::account_links::accept),
+        )
         .route("/v1/admin/users/{username}/usage", get(admin::usage))
         .route(
             "/v1/admin/users/{username}/quota",
@@ -74,6 +90,7 @@ pub fn app(state: AppState) -> Router {
     if let Some(path) = &state.config.web_dir {
         router = router.route_service("/admin", ServeFile::new(path.join("index.html")));
         router = router.route_service("/profile", ServeFile::new(path.join("index.html")));
+        router = router.route_service("/access", ServeFile::new(path.join("index.html")));
         router = router.fallback_service(ServeDir::new(path));
     } else {
         router = router.fallback(not_found);

@@ -197,6 +197,16 @@ pub(crate) fn confirmed_admin_action<T>(
     Ok(result)
 }
 
+pub(crate) fn confirm_recovery(
+    db: &Connection,
+    key: &crypto::Key,
+    user: &str,
+    code: &str,
+    now: i64,
+) -> Result<()> {
+    verify(db, key, user, code, now)?.require_session()
+}
+
 async fn password(
     state: &AppState,
     username: String,

@@ -1,3 +1,4 @@
+mod account_links;
 mod admin;
 mod auth;
 mod backup;

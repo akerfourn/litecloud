@@ -279,7 +279,7 @@ fn revoke_restored_access(path: &Path) -> Result<u64> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let integrity: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     let broken_references = connection.prepare("PRAGMA foreign_key_check")?.exists([])?;
-    if !(1..=6).contains(&version) || integrity != "ok" || broken_references {
+    if !(1..=7).contains(&version) || integrity != "ok" || broken_references {
         return Err(AppError::bad_request(
             "La base sauvegardée est endommagée ou incompatible.",
         ));
@@ -291,13 +291,18 @@ fn revoke_restored_access(path: &Path) -> Result<u64> {
     let sessions = transaction.execute("DELETE FROM sessions", [])?;
     let tokens = transaction.execute("DELETE FROM app_tokens", [])?;
     let flows = transaction.execute("DELETE FROM login_flows", [])?;
+    let links = if version >= 7 {
+        transaction.execute("DELETE FROM account_links", [])?
+    } else {
+        0
+    };
     if version >= 3 {
         transaction.execute("DELETE FROM login_challenges", [])?;
         transaction.execute("DELETE FROM totp_setups", [])?;
     }
     transaction.commit()?;
     connection.close().map_err(|(_, error)| error)?;
-    Ok((sessions + tokens + flows) as u64)
+    Ok((sessions + tokens + flows + links) as u64)
 }
 
 fn validate_mfa_key(database: &Path, connection: &Connection) -> Result<()> {

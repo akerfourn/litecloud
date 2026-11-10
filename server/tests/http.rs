@@ -1157,7 +1157,7 @@ async fn test_server_should_serve_frontend_without_exposing_database() {
     config.web_dir = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/web"));
     state.config = Arc::new(config);
     let router = app(state);
-    for path in ["/", "/profile", "/admin"] {
+    for path in ["/", "/profile", "/admin", "/access"] {
         let response = router
             .clone()
             .oneshot(

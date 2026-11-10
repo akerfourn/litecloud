@@ -6,8 +6,11 @@ actif désigné administrateur en CLI, 2FA configuré et session web ayant valid
 ce second facteur. Un jeton d'application ne donne jamais accès à cette API.
 
 L'administration comprend la liste des comptes, la modification de leur quota et
-les [seuils d'aperçu automatique](previews.md) depuis 0.8.0. Les inscriptions et
-les options de partage viendront dans une évolution ultérieure.
+les [seuils d'aperçu automatique](previews.md) depuis 0.8.0. À partir de 0.9.0,
+elle génère aussi des
+[invitations et liens de réinitialisation](account-links.md), à transmettre
+manuellement. Les inscriptions publiques et les options de partage viendront
+dans une évolution ultérieure.
 
 ## Mon profil
 
@@ -23,10 +26,11 @@ son accès distinct et les mêmes exigences de rôle et de 2FA.
 
 ## Confirmer une modification de l'administration
 
-À partir de 0.9.0, chaque enregistrement d'un quota ou des seuils d'aperçu
-demande un nouveau code à six chiffres de l'application d'authentification. La
-session reste ouverte ; le mot de passe n'est pas redemandé. Consulter les
-comptes, leurs quotas ou les réglages ne demande pas de confirmation.
+À partir de 0.9.0, chaque enregistrement d'un quota ou des seuils d'aperçu,
+création ou révocation d'un lien d'accès demande un nouveau code à six chiffres
+de l'application d'authentification. La session reste ouverte ; le mot de passe
+n'est pas redemandé. Consulter les comptes, leurs quotas ou les réglages ne
+demande pas de confirmation.
 
 Le champ se trouve dans la modale d'édition. Un code incorrect conserve les
 modifications saisies et vide uniquement le champ de confirmation. Chaque code
@@ -63,6 +67,11 @@ La version 0.8.0 applique les schémas 5 pour les seuils d'aperçu et 6 pour les
 MFA avant cette mise à jour, y compris en venant de 0.7.x. Un binaire 0.7.x ne
 peut pas ouvrir une base au schéma 6.
 
+La version 0.9.0 ajoute le schéma 7 pour les invitations et réinitialisations.
+Conserver une sauvegarde de la base et de la clé MFA avant la mise à jour ; un
+binaire 0.8.x ne peut pas ouvrir le schéma 7. Les comptes et les fichiers
+existants sont conservés, et aucune inscription publique n'est activée.
+
 Préserver une sauvegarde récente des fichiers. Pour conserver aussi l'ancienne
 base avant cette migration, le script suivant sauvegarde **uniquement les
 métadonnées et la configuration** dans un nouveau dossier privé sous `/root`. Il
@@ -83,7 +92,7 @@ source = pathlib.Path('/var/lib/litecloud/data')
 database = source / 'litecloud.sqlite3'
 if not database.is_file():
     raise SystemExit('Base absente : vérifier le chemin du stockage.')
-target = pathlib.Path(tempfile.mkdtemp(prefix='litecloud-pre-0.6-', dir='/root'))
+target = pathlib.Path(tempfile.mkdtemp(prefix='litecloud-pre-update-', dir='/root'))
 with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as original:
     with sqlite3.connect(target / 'litecloud.sqlite3') as saved:
         original.backup(saved)
@@ -103,7 +112,7 @@ redémarre automatiquement un service précédemment actif :
 
 ```sh
 sudo systemctl start litecloud
-sudo apt install ./litecloud_0.8.1-1_amd64.deb
+sudo apt install ./litecloud_0.9.0-1_amd64.deb
 sudo systemctl status litecloud
 ```
 

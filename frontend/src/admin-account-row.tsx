@@ -6,13 +6,18 @@ export function AdminAccountRow({
   account,
   usage,
   onEdit,
+  onResetPassword,
 }: {
   account: AdminAccount;
   usage: AdminUsage | undefined;
   onEdit: (account: AdminAccount) => void;
+  onResetPassword: (account: AdminAccount) => void;
 }) {
   function edit() {
     onEdit(account);
+  }
+  function resetPassword() {
+    onResetPassword(account);
   }
   let role = 'Compte personnel';
   if (account.is_admin) role = 'Administrateur';
@@ -53,6 +58,14 @@ export function AdminAccountRow({
           title="Modifier le quota"
         >
           <Icon name="rename" />
+        </button>
+        <button
+          onClick={resetPassword}
+          disabled={!account.enabled}
+          aria-label={`Générer un lien de réinitialisation pour ${account.username}`}
+          title="Réinitialiser le mot de passe"
+        >
+          <Icon name="lock" />
         </button>
       </td>
     </tr>

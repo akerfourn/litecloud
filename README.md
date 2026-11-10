@@ -29,6 +29,8 @@ l'ensemble de ses fonctionnalités.
   filtres locaux et version du serveur visible.
 - Page **Mon profil** chargée à la demande : informations du compte en lecture
   seule, second facteur, appareils connectés et changement de mot de passe.
+- [Invitations et réinitialisations par lien](docs/account-links.md), générées
+  par l'admin avec 2FA, à transmettre manuellement sans service d'email.
 - [Aperçus avec navigation et actions](docs/previews.md), seuils automatiques
   configurables par les admins, lecteur PDF.js et coloration du code en worker.
 - Lecture audio et vidéo à la demande avec Video.js et accès HTTP par portions,

@@ -94,6 +94,10 @@ sont conservés. Les anciennes sessions, jetons d'appareils et demandes de
 connexion sont **révoqués automatiquement** dans la copie restaurée. Il faut se
 reconnecter et autoriser à nouveau les clients Nextcloud.
 
+À partir de 0.9.0, les invitations et liens de récupération de compte en attente
+sont également révoqués dans la copie restaurée. Les liens transmis avant la
+restauration doivent être régénérés ; les comptes déjà créés restent conservés.
+
 Depuis 0.6.0, la sauvegarde inclut aussi la clé privée `.mfa-key`, les rôles et
 les secrets TOTP chiffrés. La restauration vérifie que la clé peut déchiffrer
 les seconds facteurs actifs, puis supprime les connexions et configurations 2FA

@@ -1,5 +1,9 @@
 litecloud (0.9.0-1) UNRELEASED; urgency=medium
 
+  * Add admin-issued invitations and password reset links without email delivery.
+  * Keep access secrets in URL fragments and store only token hashes.
+  * Enforce expiration, revocation, single use and existing second factors.
+  * Revoke pending links on credential changes and backup restoration.
   * Require a fresh authenticator code for each administration write.
   * Atomically consume confirmations with writes and persist failed attempts.
   * Provide perceptible refresh feedback without delaying file list updates.

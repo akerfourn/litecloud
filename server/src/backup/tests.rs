@@ -65,6 +65,8 @@ async fn test_backup_should_restore_mfa_key_and_admin_but_revoke_pending_authent
         db.execute("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ('pending-session', ?1, 2000000000)", [&id])?;
         db.execute("INSERT INTO login_challenges(token_hash, user_id, expires_at) VALUES ('pending-mfa', ?1, 2000000000)", [&id])?;
         db.execute("INSERT INTO totp_setups(user_id, session_hash, secret, expires_at) VALUES (?1, 'pending-session', 'fixture', 2000000000)", [&id])?;
+        db.execute("INSERT INTO account_links(id, token_hash, purpose, username, quota, issuer_id, created_at, expires_at)
+            VALUES ('pending-invite', 'invite-hash', 'invite', 'invited', 1024, ?1, 1800000000, 2000000000)", [&id])?;
         Ok(())
     }).await.unwrap();
     drop(state);
@@ -79,7 +81,7 @@ async fn test_backup_should_restore_mfa_key_and_admin_but_revoke_pending_authent
         raw
     );
     let values: (i64, i64) = restored.db.call(|db| Ok(db.query_row(
-        "SELECT is_admin, (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM login_challenges) + (SELECT COUNT(*) FROM totp_setups) FROM users",
+        "SELECT is_admin, (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM login_challenges) + (SELECT COUNT(*) FROM totp_setups) + (SELECT COUNT(*) FROM account_links) FROM users",
         [], |row| Ok((row.get(0)?, row.get(1)?)),
     )?)).await.unwrap();
     assert_eq!(values, (1, 0));

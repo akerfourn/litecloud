@@ -359,7 +359,7 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                 .call(|db| {
                     let transaction = db.transaction()?;
                     transaction.execute_batch(
-                        "DELETE FROM sessions; DELETE FROM app_tokens; DELETE FROM login_flows; DELETE FROM login_challenges; DELETE FROM totp_setups;",
+                        "DELETE FROM sessions; DELETE FROM app_tokens; DELETE FROM login_flows; DELETE FROM login_challenges; DELETE FROM totp_setups; DELETE FROM account_links;",
                     )?;
                     transaction.commit()?;
                     Ok(())

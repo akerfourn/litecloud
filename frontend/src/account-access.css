@@ -1,0 +1,21 @@
+.account-access {
+  max-width: 560px;
+  margin: 36px auto 64px;
+}
+.account-access h1 {
+  font-size: 28px;
+  margin: 22px 0;
+}
+.account-access .access-link-expiry {
+  margin: 22px 0 0;
+  font-size: 11px;
+}
+.account-access form {
+  margin-top: 24px;
+}
+@media (max-width: 650px) {
+  .account-access {
+    margin-top: 16px;
+    padding: 22px;
+  }
+}
