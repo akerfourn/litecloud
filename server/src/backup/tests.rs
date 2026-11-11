@@ -203,6 +203,82 @@ async fn test_backup_should_restore_bytes_dates_users_and_wal_then_revoke_restor
 }
 
 #[tokio::test]
+async fn test_backup_should_revoke_public_links_and_refuse_a_missing_share_encryption_key() {
+    let (directory, state, user) = instance().await;
+    let source = state.config.data_dir.clone();
+    let secrets = state.secrets.clone();
+    let uid = user.id.clone();
+    state.db.call(move |db| {
+        db.execute("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ('backup-share-session', ?1, 2000000000)", [uid])?;
+        Ok(())
+    }).await.unwrap();
+    let identity = crate::auth::Identity {
+        user: user.clone(),
+        session: Some("backup-share-session".to_owned()),
+        app_token: None,
+    };
+    state
+        .storage
+        .user(&user.id)
+        .unwrap()
+        .files
+        .write("shared.txt", b"shared fixture")
+        .unwrap();
+    crate::shares::create(
+        &state,
+        &identity,
+        crate::shares::Create {
+            path: "shared.txt".to_owned(),
+            password: None,
+            starts_at: None,
+            expires_at: None,
+        },
+        &axum::http::HeaderMap::new(),
+    )
+    .await
+    .unwrap();
+    state
+        .db
+        .call(|db| {
+            db.execute("DELETE FROM sessions", [])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    drop(state);
+    let snapshot = directory.path().join("share-snapshot");
+    create(&source, &snapshot).unwrap();
+    let destination = directory.path().join("share-restored");
+    let report = restore(&snapshot, &destination).unwrap();
+    assert_eq!(report.revoked_accesses, 1);
+    let restored = AppState::open_with(config(destination), secrets.clone()).unwrap();
+    let count: i64 = restored
+        .db
+        .call(|db| Ok(db.query_row("SELECT COUNT(*) FROM public_shares", [], |row| row.get(0))?))
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    assert_eq!(
+        restored
+            .storage
+            .user(&user.id)
+            .unwrap()
+            .files
+            .read("shared.txt")
+            .unwrap(),
+        b"shared fixture"
+    );
+    drop(restored);
+    std::fs::remove_file(source.join(".mfa-key")).unwrap();
+    let rejected = AppState::open_with(config(source.clone()), secrets);
+    assert!(
+        rejected.is_err(),
+        "share tokens need their original encryption key, even without TOTP"
+    );
+    assert!(!source.join(".mfa-key").exists());
+}
+
+#[tokio::test]
 async fn test_backup_should_refuse_corruption_and_path_tampering_before_creating_a_destination() {
     let (directory, state, user) = instance().await;
     let source = state.config.data_dir.clone();

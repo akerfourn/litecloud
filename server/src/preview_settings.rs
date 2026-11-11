@@ -16,7 +16,7 @@ pub struct PreviewSettings {
     text_auto_bytes: u64,
 }
 
-fn read(db: &Connection) -> Result<PreviewSettings> {
+pub(crate) fn read(db: &Connection) -> Result<PreviewSettings> {
     Ok(db.query_row(
         "SELECT image_auto_bytes, pdf_auto_bytes, text_auto_bytes FROM preview_settings WHERE id = 1",
         [], |row| Ok(PreviewSettings {

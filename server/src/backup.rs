@@ -279,7 +279,7 @@ fn revoke_restored_access(path: &Path) -> Result<u64> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let integrity: String = connection.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
     let broken_references = connection.prepare("PRAGMA foreign_key_check")?.exists([])?;
-    if !(1..=7).contains(&version) || integrity != "ok" || broken_references {
+    if !(1..=8).contains(&version) || integrity != "ok" || broken_references {
         return Err(AppError::bad_request(
             "La base sauvegardée est endommagée ou incompatible.",
         ));
@@ -296,21 +296,33 @@ fn revoke_restored_access(path: &Path) -> Result<u64> {
     } else {
         0
     };
+    let shares = if version >= 8 {
+        transaction.execute("DELETE FROM public_shares", [])?
+    } else {
+        0
+    };
     if version >= 3 {
         transaction.execute("DELETE FROM login_challenges", [])?;
         transaction.execute("DELETE FROM totp_setups", [])?;
     }
     transaction.commit()?;
     connection.close().map_err(|(_, error)| error)?;
-    Ok((sessions + tokens + flows + links) as u64)
+    Ok((sessions + tokens + flows + links + shares) as u64)
 }
 
 fn validate_mfa_key(database: &Path, connection: &Connection) -> Result<()> {
     let root = database.parent().ok_or_else(AppError::internal)?;
-    let active: bool =
+    let mut active: bool =
         connection.query_row("SELECT EXISTS(SELECT 1 FROM totp_credentials)", [], |row| {
             row.get(0)
         })?;
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version >= 8 {
+        active |=
+            connection.query_row("SELECT EXISTS(SELECT 1 FROM public_shares)", [], |row| {
+                row.get::<_, bool>(0)
+            })?;
+    }
     if !active && !root.join(".mfa-key").try_exists()? {
         return Ok(());
     }
@@ -322,6 +334,24 @@ fn validate_mfa_key(database: &Path, connection: &Connection) -> Result<()> {
     for row in rows {
         let (user, secret) = row?;
         key.decrypt(&user, &secret)?;
+    }
+    if version >= 8 {
+        let mut statement =
+            connection.prepare("SELECT user_id, token_hash, token_secret FROM public_shares")?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (owner, hash, secret) = row?;
+            let decrypted = key.decrypt_share(&format!("{owner}:{hash}"), &secret)?;
+            if crate::security::digest(&crate::security::hex(&decrypted)) != hash {
+                return Err(AppError::internal());
+            }
+        }
     }
     Ok(())
 }

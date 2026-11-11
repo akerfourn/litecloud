@@ -50,6 +50,10 @@ export function FileActions({
     close();
     onRemove(entry);
   }
+  function share() {
+    close();
+    onAction({ kind: 'share', entry });
+  }
   function escape(event: KeyboardEvent) {
     if (event.key === 'Escape' && menu.current?.open === true) {
       event.preventDefault();
@@ -59,6 +63,14 @@ export function FileActions({
     }
   }
   let download = null;
+  let sharing = null;
+  if (!entry.is_directory)
+    sharing = (
+      <button onClick={share} disabled={busy}>
+        <Icon name="share" />
+        Partager par lien
+      </button>
+    );
   let icon: 'more' | 'more-vertical' = 'more';
   if (vertical) icon = 'more-vertical';
   if (!entry.is_directory)
@@ -74,6 +86,7 @@ export function FileActions({
         <Icon name={icon} />
       </summary>
       <div className="action-menu">
+        {sharing}
         {download}
         <button onClick={rename} disabled={busy}>
           <Icon name="rename" />

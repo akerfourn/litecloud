@@ -153,8 +153,8 @@ export function SecurityPanel({
         <section className="card">
           <h3>Changer mon mot de passe</h3>
           <p className="muted">
-            Cette action déconnecte toutes les sessions et révoque tous les appareils. Choisissez au
-            moins 8 caractères ; une phrase de passe longue et unique est conseillée.
+            Cette action déconnecte toutes les sessions, révoque les appareils et les liens publics.
+            Choisissez au moins 8 caractères ; une phrase de passe longue et unique est conseillée.
           </p>
           <form onSubmit={handlePassword}>
             <label>

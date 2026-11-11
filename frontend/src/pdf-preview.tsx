@@ -3,8 +3,15 @@ import type { FileEntry } from './api';
 import { Icon } from './icons';
 import { openPdf, type PdfSession } from './pdf-session';
 import 'pdfjs-dist/web/pdf_viewer.css';
+import type { PreviewSource } from './preview-source';
 
-export default function PdfPreview({ entry }: { entry: FileEntry }) {
+export default function PdfPreview({
+  entry,
+  source,
+}: {
+  entry: FileEntry;
+  source?: PreviewSource | undefined;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const pages = useRef<HTMLDivElement>(null);
   const session = useRef<PdfSession | null>(null);
@@ -18,7 +25,7 @@ export default function PdfPreview({ entry }: { entry: FileEntry }) {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     async function load() {
       if (container.current === null || pages.current === null) return;
-      current = await openPdf(entry, container.current, pages.current, setPage);
+      current = await openPdf(entry, container.current, pages.current, setPage, source);
       if (cancelled) {
         await current.dispose();
         return;
@@ -36,7 +43,12 @@ export default function PdfPreview({ entry }: { entry: FileEntry }) {
       clearTimeout(timeout);
       if (cancelled) return;
       let message = 'Impossible d’afficher ce PDF. Vous pouvez le télécharger pour le consulter.';
-      if (reason instanceof Error && 'status' in reason && reason.status === 401)
+      if (
+        reason instanceof Error &&
+        'status' in reason &&
+        reason.status === 401 &&
+        source?.public !== true
+      )
         window.dispatchEvent(new Event('litecloud-session-expired'));
       if (reason instanceof Error && 'status' in reason && reason.status === 412)
         message = 'Le fichier a changé. Actualisez le dossier avant de le rouvrir.';
@@ -50,7 +62,7 @@ export default function PdfPreview({ entry }: { entry: FileEntry }) {
       session.current = null;
       void current?.dispose();
     };
-  }, [entry]);
+  }, [entry, source]);
   function previous() {
     if (session.current !== null) session.current.viewer.currentPageNumber = Math.max(1, page - 1);
   }

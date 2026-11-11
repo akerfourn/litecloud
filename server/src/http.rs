@@ -14,6 +14,19 @@ use crate::{admin, auth, dav, error::AppError, mfa, native, ocs, state::AppState
 pub fn app(state: AppState) -> Router {
     let api = Router::new()
         .route("/v1/server", get(server_info))
+        .route(
+            "/v1/shares",
+            get(crate::shares::native::list).post(crate::shares::native::create),
+        )
+        .route(
+            "/v1/shares/{id}",
+            axum::routing::put(crate::shares::native::update).delete(crate::shares::native::revoke),
+        )
+        .route("/v1/public-shares/open", post(crate::shares::public::open))
+        .route(
+            "/v1/public-shares/{id}/content",
+            get(crate::shares::public::content),
+        )
         .route("/v1/auth/login", post(auth::login))
         .route("/v1/auth/login/totp", post(mfa::complete))
         .route("/v1/auth/totp", get(mfa::status))
@@ -91,6 +104,8 @@ pub fn app(state: AppState) -> Router {
         router = router.route_service("/admin", ServeFile::new(path.join("index.html")));
         router = router.route_service("/profile", ServeFile::new(path.join("index.html")));
         router = router.route_service("/access", ServeFile::new(path.join("index.html")));
+        router = router.route_service("/s", ServeFile::new(path.join("index.html")));
+        router = router.route_service("/shares", ServeFile::new(path.join("index.html")));
         router = router.fallback_service(ServeDir::new(path));
     } else {
         router = router.fallback(not_found);

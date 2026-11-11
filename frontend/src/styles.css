@@ -98,10 +98,10 @@
   font-weight: 600;
 }
 @media (max-width: 600px) {
-  .main-navigation[data-admin='true'] {
+  .main-navigation {
     flex-wrap: wrap;
   }
-  .main-navigation[data-admin='true'] button {
+  .main-navigation button {
     flex: 1 1 calc(50% - 8px);
   }
 }
@@ -1090,9 +1090,24 @@ tbody tr:hover {
   translate: 0 -3px;
 }
 .file-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   position: absolute;
   top: 7px;
   right: 7px;
+}
+.file-share-badge.icon-button {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  color: var(--green-ink);
+  background: var(--green-soft);
+}
+.file-share-badge > .icon {
+  width: 16px;
+  height: 16px;
 }
 .file-card-open {
   width: 100%;

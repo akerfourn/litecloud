@@ -17,6 +17,21 @@ import { accessToken } from './account-links';
 const AdminPage = lazy(() => import('./admin-page'));
 const ProfilePage = lazy(() => import('./profile-page'));
 const AccountAccess = lazy(() => import('./account-access'));
+const PublicShare = lazy(() => import('./public-share'));
+const SharesPage = lazy(() => import('./shares-page'));
+
+interface PublicAccess {
+  kind: 'account' | 'share';
+  token: string | null;
+}
+
+function readPublicAccess(): PublicAccess | null {
+  if (location.pathname !== '/access' && location.pathname !== '/s') return null;
+  const token = accessToken(location.hash);
+  if (location.pathname === '/s') return { kind: 'share', token };
+  history.replaceState(null, '', location.pathname + location.search);
+  return { kind: 'account', token };
+}
 
 interface ThemeProps {
   dark: boolean;
@@ -48,12 +63,14 @@ function Home({
   const [view, setView] = useState<WorkspaceView>(() => {
     if (location.pathname === '/admin' && user.can_admin) return 'admin';
     if (location.pathname === '/profile') return 'profile';
+    if (location.pathname === '/shares') return 'shares';
     return 'files';
   });
   useEffect(() => {
     function navigateBack() {
       if (location.pathname === '/admin' && user.can_admin) setView('admin');
       else if (location.pathname === '/profile') setView('profile');
+      else if (location.pathname === '/shares') setView('shares');
       else setView('files');
     }
     window.addEventListener('popstate', navigateBack);
@@ -64,6 +81,7 @@ function Home({
     let path = '/';
     if (next === 'admin') path = '/admin';
     if (next === 'profile') path = '/profile';
+    if (next === 'shares') path = '/shares';
     if (location.pathname !== path) history.pushState(null, '', path);
     setView(next);
   }
@@ -104,6 +122,12 @@ function Home({
     />
   );
   if (view === 'trash') content = <Trash onChanged={changed} />;
+  if (view === 'shares')
+    content = (
+      <Suspense fallback={<p role="status">Chargement des partages…</p>}>
+        <SharesPage />
+      </Suspense>
+    );
   if (view === 'profile')
     content = (
       <Suspense fallback={<p role="status">Chargement du profil…</p>}>
@@ -148,18 +172,12 @@ function Home({
 }
 
 function Application({ dark, onTheme }: ThemeProps) {
-  const [access, setAccess] = useState(() => {
-    if (location.pathname !== '/access') return null;
-    const token = accessToken(location.hash);
-    history.replaceState(null, '', location.pathname + location.search);
-    return { token };
-  });
+  const [access, setAccess] = useState(readPublicAccess);
   useEffect(() => {
     function receiveAccessLink() {
-      if (location.pathname !== '/access' || location.hash === '') return;
-      const token = accessToken(location.hash);
-      history.replaceState(null, '', location.pathname + location.search);
-      setAccess({ token });
+      if ((location.pathname !== '/access' && location.pathname !== '/s') || location.hash === '')
+        return;
+      setAccess(readPublicAccess());
     }
     window.addEventListener('hashchange', receiveAccessLink);
     return () => window.removeEventListener('hashchange', receiveAccessLink);
@@ -203,13 +221,14 @@ function Application({ dark, onTheme }: ThemeProps) {
     setFlow(null);
   }
   let content = <Login onLogin={signedIn} />;
-  if (access !== null)
-    content = (
-      <Suspense fallback={<p role="status">Ouverture du lien…</p>}>
-        <AccountAccess key={access.token ?? 'invalid'} token={access.token} />
-      </Suspense>
+  if (access !== null) {
+    let destination = (
+      <AccountAccess key={`account:${access.token ?? 'invalid'}`} token={access.token} />
     );
-  else if (loading)
+    if (access.kind === 'share')
+      destination = <PublicShare key={`share:${access.token ?? 'invalid'}`} token={access.token} />;
+    content = <Suspense fallback={<p role="status">Ouverture du lien…</p>}>{destination}</Suspense>;
+  } else if (loading)
     content = (
       <div className="boot-state" role="status">
         <span className="spinner" />

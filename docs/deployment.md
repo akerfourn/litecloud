@@ -294,6 +294,11 @@ le schéma 7. Préserver la base et la clé MFA avant installation ; un binaire
 0.8.x ne peut pas ouvrir ce schéma. Aucun service d'email n'est requis. Les
 liens utilisent l'origine configurée dans `LITECLOUD_PUBLIC_URL`.
 
+En 0.10.0, les [partages publics](public-shares.md) ajoutent le schéma 8. Un
+binaire 0.9.x ne peut pas ouvrir cette base. Conserver SQLite et `.mfa-key`
+ensemble avant la mise à jour ; cette clé chiffre aussi les secrets des liens.
+Les routes publiques restent servies par le même reverse proxy.
+
 `apt remove litecloud` conserve la configuration ; `apt purge litecloud` retire
 les conffiles. Aucun script ne supprime le stockage ou le compte système, ni ne
 change récursivement les propriétaires de fichiers existants. Sauvegarder

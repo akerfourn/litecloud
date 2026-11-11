@@ -13,7 +13,7 @@ mod legacy;
 pub use legacy::{PasswordCheck, validate_imported_hash, validate_stored_hash};
 
 pub const MIN_PASSWORD_CHARACTERS: usize = 8;
-const MAX_PASSWORD_BYTES: usize = 1024;
+pub(crate) const MAX_PASSWORD_BYTES: usize = 1024;
 
 #[derive(Clone)]
 pub struct Secrets {

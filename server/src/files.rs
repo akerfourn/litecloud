@@ -32,9 +32,10 @@ pub struct Entry {
     pub id: i64,
     pub etag: String,
     pub size_status: crate::folder_sizes::SizeStatus,
+    pub shared: bool,
 }
 
-type StorageGuard = Arc<OwnedMutexGuard<()>>;
+pub(crate) type StorageGuard = Arc<OwnedMutexGuard<()>>;
 
 pub async fn blocking<T, F>(slots: &Arc<tokio::sync::Semaphore>, operation: F) -> Result<T>
 where
@@ -59,7 +60,7 @@ pub async fn inspect(state: &AppState, user: &User, path: &str) -> Result<Entry>
     inspect_guarded(state, user, path, &guard).await
 }
 
-async fn inspect_guarded(
+pub(crate) async fn inspect_guarded(
     state: &AppState,
     user: &User,
     path: &str,
@@ -125,6 +126,7 @@ async fn register(
 ) -> Result<Vec<Entry>> {
     let uid = user.id.clone();
     let generation = state.random()?;
+    let now = state.now();
     state
         .db
         .call(move |db| {
@@ -134,11 +136,13 @@ async fn register(
             let mut result = Vec::with_capacity(entries.len());
             for mut disk in entries {
                 let size_status = crate::folder_sizes::decorate(&transaction, &uid, &mut disk)?;
-                let existing: Option<(i64, bool, i64, i64, String)> = transaction
+                let existing: Option<(i64, bool, i64, i64, String, bool)> = transaction
                     .query_row(
-                        "SELECT id, is_directory, size, modified, etag FROM entries
-                 WHERE user_id = ?1 AND path = ?2",
-                        params![uid, disk.path],
+                        "SELECT e.id, e.is_directory, e.size, e.modified, e.etag,
+                         EXISTS(SELECT 1 FROM public_shares s WHERE s.entry_id = e.id
+                           AND s.user_id = e.user_id AND s.suspended = 0 AND (s.expires_at IS NULL OR s.expires_at > ?3))
+                         FROM entries e WHERE e.user_id = ?1 AND e.path = ?2",
+                        params![uid, disk.path, now],
                         |row| {
                             Ok((
                                 row.get(0)?,
@@ -146,11 +150,12 @@ async fn register(
                                 row.get(2)?,
                                 row.get(3)?,
                                 row.get(4)?,
+                                row.get(5)?,
                             ))
                         },
                     )
                     .optional()?;
-                if let Some((id, directory, size, modified, etag)) = existing
+                if let Some((id, directory, size, modified, etag, shared)) = existing
                     && directory == disk.is_directory
                     && (disk.is_directory
                         || (size as u64 == disk.size && modified == disk.modified))
@@ -160,6 +165,7 @@ async fn register(
                         id,
                         etag,
                         size_status,
+                        shared,
                     });
                     continue;
                 }
@@ -178,16 +184,19 @@ async fn register(
                    modified=excluded.modified, etag=excluded.etag",
                     params![uid, disk.path, disk.is_directory, size, disk.modified, etag],
                 )?;
-                let id = transaction.query_row(
-                    "SELECT id FROM entries WHERE user_id = ?1 AND path = ?2",
-                    params![uid, disk.path],
-                    |row| row.get(0),
+                let (id, shared) = transaction.query_row(
+                    "SELECT e.id, EXISTS(SELECT 1 FROM public_shares s WHERE s.entry_id = e.id
+                     AND s.user_id = e.user_id AND s.suspended = 0 AND (s.expires_at IS NULL OR s.expires_at > ?3))
+                     FROM entries e WHERE e.user_id = ?1 AND e.path = ?2",
+                    params![uid, disk.path, now],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
                 result.push(Entry {
                     disk,
                     id,
                     etag,
                     size_status,
+                    shared,
                 });
             }
             transaction.commit()?;
@@ -261,7 +270,7 @@ pub fn conditions(headers: &HeaderMap, entry: Option<&Entry>) -> Result<()> {
     Ok(())
 }
 
-fn match_condition(headers: &HeaderMap, entry: Option<&Entry>) -> Result<()> {
+pub(crate) fn match_condition(headers: &HeaderMap, entry: Option<&Entry>) -> Result<()> {
     if let Some(value) = headers.get("if-match") {
         let value = value
             .to_str()
@@ -289,13 +298,24 @@ pub async fn download(
     headers: &HeaderMap,
     head: bool,
 ) -> Result<Response> {
+    let guard = Arc::new(state.mutations.clone().lock_owned().await);
+    download_guarded(state, user, path, headers, head, guard).await
+}
+
+pub(crate) async fn download_guarded(
+    state: &AppState,
+    user: &User,
+    path: &str,
+    headers: &HeaderMap,
+    head: bool,
+    guard: StorageGuard,
+) -> Result<Response> {
     let permit = state.downloads.clone().try_acquire_owned().map_err(|_| {
         AppError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "Trop de téléchargements simultanés.",
         )
     })?;
-    let guard = Arc::new(state.mutations.clone().lock_owned().await);
     let entry = inspect_guarded(state, user, path, &guard).await?;
     match_condition(headers, Some(&entry))?;
     if entry.disk.is_directory && !head {
@@ -822,6 +842,30 @@ pub async fn mutate(
                 Err(error) => return Err(error),
             };
             conditions(&headers, existing.as_ref())?;
+            if existing.is_none() && !matches!(mutation, Mutation::Directory(_)) {
+                return Err(AppError::new(
+                    StatusCode::NOT_FOUND,
+                    "Fichier ou dossier introuvable.",
+                ));
+            }
+        }
+        if let Mutation::Move {
+            to,
+            overwrite: false,
+            ..
+        }
+        | Mutation::Copy {
+            to,
+            overwrite: false,
+            ..
+        } = &mutation
+        {
+            validate_path(to, false)?;
+            match inspect_guarded(&state, &user, to, &guard).await {
+                Ok(_) => return Err(AppError::new(StatusCode::CONFLICT, "Ce nom existe déjà.")),
+                Err(error) if error.status == StatusCode::NOT_FOUND => {}
+                Err(error) => return Err(error),
+            }
         }
         let previous = source.cloned();
         if let Mutation::Restore(id) = &mutation {
@@ -889,6 +933,7 @@ pub async fn mutate(
         let quota = user.quota;
         let id = state.random()?;
         let cached_archive_id = id.clone();
+        let suspended_shares = crate::shares::prepare_mutation(&state, &user, &mutation).await?;
         let cached_transfer = match &mutation {
             Mutation::Trash(from) => Some((
                 crate::storage::StorageArea::Files,
@@ -973,6 +1018,7 @@ pub async fn mutate(
             touch(&state, &user, &previous, true).await?;
         }
         touch(&state, &user, &path, true).await?;
+        crate::shares::finish_mutation(&state, &user, suspended_shares).await?;
         Ok(path)
     })
     .await?

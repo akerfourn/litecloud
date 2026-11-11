@@ -35,7 +35,8 @@ impl Database {
     pub fn has_encrypted_mfa(&self) -> Result<bool> {
         let db = self.connection.lock().map_err(|_| AppError::internal())?;
         Ok(db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM totp_credentials) OR EXISTS(SELECT 1 FROM totp_setups)",
+            "SELECT EXISTS(SELECT 1 FROM totp_credentials) OR EXISTS(SELECT 1 FROM totp_setups)
+             OR EXISTS(SELECT 1 FROM public_shares)",
             [],
             |row| row.get(0),
         )?)
@@ -142,7 +143,7 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
         transaction.commit()?;
-    } else if version > 7 {
+    } else if version > 8 {
         return Err(AppError::bad_request(
             "Version de base SQLite non prise en charge.",
         ));
@@ -175,6 +176,11 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
     if version < 7 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/007_account_links.sql"))?;
+        transaction.commit()?;
+    }
+    if version < 8 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(include_str!("../migrations/008_public_shares.sql"))?;
         transaction.commit()?;
     }
     // Opening storage removes abandoned temporary uploads before the worker starts.

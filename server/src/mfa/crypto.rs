@@ -79,17 +79,28 @@ impl Key {
     }
 
     pub fn encrypt(&self, user: &str, secret: &[u8], secrets: &Secrets) -> Result<String> {
+        self.encrypt_context(&format!("litecloud:totp:v1:{user}"), secret, secrets)
+    }
+
+    pub fn encrypt_share(&self, owner: &str, secret: &[u8], secrets: &Secrets) -> Result<String> {
+        self.encrypt_context(
+            &format!("litecloud:public-share:v1:{owner}"),
+            secret,
+            secrets,
+        )
+    }
+
+    fn encrypt_context(&self, context: &str, secret: &[u8], secrets: &Secrets) -> Result<String> {
         let random = random_bytes(secrets)?;
         let nonce = XNonce::try_from(&random[8..]).map_err(|_| AppError::internal())?;
         let cipher =
             XChaCha20Poly1305::new_from_slice(&self.0).map_err(|_| AppError::internal())?;
-        let aad = format!("litecloud:totp:v1:{user}");
         let encrypted = cipher
             .encrypt(
                 &nonce,
                 Payload {
                     msg: secret,
-                    aad: aad.as_bytes(),
+                    aad: context.as_bytes(),
                 },
             )
             .map_err(|_| AppError::internal())?;
@@ -99,6 +110,14 @@ impl Key {
     }
 
     pub fn decrypt(&self, user: &str, value: &str) -> Result<Zeroizing<Vec<u8>>> {
+        self.decrypt_context(&format!("litecloud:totp:v1:{user}"), value)
+    }
+
+    pub fn decrypt_share(&self, owner: &str, value: &str) -> Result<Zeroizing<Vec<u8>>> {
+        self.decrypt_context(&format!("litecloud:public-share:v1:{owner}"), value)
+    }
+
+    fn decrypt_context(&self, context: &str, value: &str) -> Result<Zeroizing<Vec<u8>>> {
         let bytes = STANDARD.decode(value).map_err(|_| AppError::internal())?;
         if bytes.len() != 24 + 32 + 16 {
             return Err(AppError::internal());
@@ -106,13 +125,12 @@ impl Key {
         let nonce = XNonce::try_from(&bytes[..24]).map_err(|_| AppError::internal())?;
         let cipher =
             XChaCha20Poly1305::new_from_slice(&self.0).map_err(|_| AppError::internal())?;
-        let aad = format!("litecloud:totp:v1:{user}");
         cipher
             .decrypt(
                 &nonce,
                 Payload {
                     msg: &bytes[24..],
-                    aad: aad.as_bytes(),
+                    aad: context.as_bytes(),
                 },
             )
             .map(Zeroizing::new)

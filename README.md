@@ -26,6 +26,9 @@ l'ensemble de ses fonctionnalités.
 - Corbeille avec sélection multiple, restauration et suppression définitive
   confirmée, à l'unité ou par lot dans le web. Les versions remplacées sont
   également conservées dans la corbeille.
+- [Partage public de fichiers par lien](docs/public-shares.md), en lecture
+  seule, avec mot de passe et dates facultatifs, badge sur les fichiers et page
+  **Mes partages**. Création et gestion aussi exposées via l'API OCS Nextcloud.
 - Interface adaptative, thèmes clair/sombre, vues liste/grille, recherche et
   filtres locaux et version du serveur visible.
 - Page **Mon profil** chargée à la demande : informations du compte en lecture

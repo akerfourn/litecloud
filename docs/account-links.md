@@ -39,6 +39,10 @@ fichiers, la corbeille et le quota ne sont pas modifiés.
 
 ## Liens en attente et révocation
 
+Depuis 0.10.0, la réinitialisation du mot de passe révoque aussi les
+[partages publics](public-shares.md) du compte. Cela retire les accès délégués
+qui auraient pu être créés avant la récupération du compte.
+
 La section **Liens d'accès en attente** affiche le destinataire, le type de lien
 et son expiration. Elle permet de révoquer un lien après confirmation 2FA. Les
 liens utilisés ou expirés ne figurent plus dans cette liste.

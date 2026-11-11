@@ -72,7 +72,7 @@ export default function AccountAccess({ token }: { token: string | null }) {
   if (link !== null) {
     title = 'Choisir mon mot de passe';
     explanation =
-      'Le nouveau mot de passe déconnectera les sessions existantes et les applications. Vos fichiers et votre double authentification sont conservés.';
+      'Le nouveau mot de passe déconnectera les sessions et les applications, et révoquera les liens publics. Vos fichiers et votre double authentification sont conservés.';
     let button = 'Remplacer mon mot de passe';
     if (link.purpose === 'invite') {
       title = 'Bienvenue sur votre cloud';

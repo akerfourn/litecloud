@@ -11,6 +11,7 @@ import {
 } from './preview-policy';
 import { usePreviewSettings } from './preview-settings';
 import { FileSymbol } from './file-symbol';
+import type { PreviewSource } from './preview-source';
 
 const PdfViewer = lazy(() => import('./pdf-preview'));
 const TextViewer = lazy(() => import('./text-preview'));
@@ -67,7 +68,13 @@ function PreviewImage({ blob, name, onLoad, onError }: PreviewImageProps) {
   );
 }
 
-export function PreviewContentView({ entry }: { entry: FileEntry }) {
+export function PreviewContentView({
+  entry,
+  source,
+}: {
+  entry: FileEntry;
+  source?: PreviewSource;
+}) {
   const readerError: unknown = useErrorBoundary()[0];
   const { settings, error: settingsError } = usePreviewSettings();
   const [manual, setManual] = useState(false);
@@ -92,6 +99,7 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
       entry,
       AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]),
       maximum,
+      source,
     )
       .then((result) => {
         if (!controller.signal.aborted) setContent(result);
@@ -100,7 +108,7 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
         if (!controller.signal.aborted) setError(errorMessage(reason));
       });
     return () => controller.abort();
-  }, [entry, enabled, manual, settings]);
+  }, [entry, enabled, manual, settings, source]);
   function open() {
     setManual(true);
     setLargePixels(false);
@@ -138,13 +146,13 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
   if (manual && (kind === 'audio' || kind === 'video'))
     return (
       <Suspense fallback={<PreviewLoading />}>
-        <MediaViewer entry={entry} kind={kind} />
+        <MediaViewer entry={entry} kind={kind} source={source} />
       </Suspense>
     );
   if (enabled && kind === 'pdf')
     return (
       <Suspense fallback={<PreviewLoading />}>
-        <PdfViewer entry={entry} />
+        <PdfViewer entry={entry} source={source} />
       </Suspense>
     );
   if (content?.kind === 'text')
@@ -168,7 +176,7 @@ export function PreviewContentView({ entry }: { entry: FileEntry }) {
     description = 'Cet aperçu attend votre accord avant de charger le fichier.';
     let buttonLabel = 'Afficher l’aperçu';
     if (isMedia) {
-      description = 'La lecture commence à votre demande, directement depuis votre espace privé.';
+      description = 'La lecture commence à votre demande.';
       buttonLabel = 'Lire';
     }
     if (largePixels)

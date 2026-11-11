@@ -116,6 +116,11 @@ const mediaRequests = [];
 const deletions = [];
 const trashEntries = [];
 const trashMutations = [];
+const publicShares = new Map();
+const sharePasswords = new Map();
+const publicShareGrants = new Map();
+const publicShareReads = [];
+let publicShareSequence = 500;
 let trashListRequests = 0;
 let quotaRequests = 0;
 let holdTrashMutation = false;
@@ -259,6 +264,126 @@ const server = createServer(async (request, response) => {
   function json(data, status = 200) {
     response.writeHead(status, { 'Content-Type': 'application/json' });
     response.end(JSON.stringify(data));
+  }
+  if (url.pathname === '/api/v1/shares') {
+    if (!loggedIn) {
+      json({ error: 'Connexion requise.' }, 401);
+      return;
+    }
+    if (request.method === 'GET') {
+      const path = url.searchParams.get('path');
+      json(
+        [...publicShares.values()]
+          .filter((share) => path === null || share.path === path)
+          .map(shareView),
+      );
+      return;
+    }
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const input = JSON.parse(raw);
+    const file = entries.find((entry) => entry.path === input.path);
+    assert.equal(request.headers['if-match'], `"${file.etag}"`);
+    const share = fixtureShare(input.path, input.password ?? '', input.starts_at, input.expires_at);
+    json(shareView(share), 201);
+    return;
+  }
+  const publicShareId = /^\/api\/v1\/shares\/(\d+)$/.exec(url.pathname)?.[1];
+  if (publicShareId !== undefined) {
+    const id = Number(publicShareId);
+    const share = publicShares.get(id);
+    assert(share !== undefined);
+    for (const [grant, linkId] of publicShareGrants)
+      if (linkId === id) publicShareGrants.delete(grant);
+    if (request.method === 'DELETE') {
+      publicShares.delete(id);
+      refreshSharedBadge(share.path);
+      response.writeHead(204);
+      response.end();
+      return;
+    }
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const input = JSON.parse(raw);
+    share.starts_at = input.starts_at;
+    share.expires_at = input.expires_at;
+    if (input.password !== undefined) {
+      sharePasswords.set(id, input.password);
+      share.password_protected = input.password !== '';
+    }
+    refreshSharedBadge(share.path);
+    json(shareView(share));
+    return;
+  }
+  if (url.pathname === '/api/v1/public-shares/open') {
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const input = JSON.parse(raw);
+    const share = [...publicShares.values()].find((share) => share.token === input.token);
+    if (
+      share === undefined ||
+      (share.starts_at !== null && share.starts_at > modified) ||
+      (share.expires_at !== null && share.expires_at <= modified)
+    ) {
+      json({ error: 'Ce partage est indisponible ou expiré.' }, 410);
+      return;
+    }
+    if (share.password_protected && input.password === undefined) {
+      json({ password_required: true });
+      return;
+    }
+    if (share.password_protected && input.password !== sharePasswords.get(share.id)) {
+      json({ error: 'Mot de passe invalide.' }, 403);
+      return;
+    }
+    const grant = `grant-${share.id}-${publicShareGrants.size}`;
+    publicShareGrants.set(grant, share.id);
+    response.setHeader(
+      'Set-Cookie',
+      `lc_fixture_share=${grant}; Path=/api/v1/public-shares/${share.id}/; HttpOnly; SameSite=Strict`,
+    );
+    const file = entries.find((entry) => entry.path === share.path);
+    json({
+      password_required: false,
+      id: share.id,
+      entry: { ...file, path: file.name, id: 0, shared: false },
+      settings: { ...previewSettings },
+    });
+    return;
+  }
+  const publicContentId = /^\/api\/v1\/public-shares\/(\d+)\/content$/.exec(url.pathname)?.[1];
+  if (publicContentId !== undefined) {
+    const id = Number(publicContentId);
+    const grant = /(?:^|;\s*)lc_fixture_share=([^;]+)/.exec(request.headers.cookie ?? '')?.[1];
+    const share = publicShares.get(id);
+    if (publicShareGrants.get(grant) !== id || share === undefined) {
+      json({ error: 'Rouvrez le partage.' }, 403);
+      return;
+    }
+    const file = entries.find((entry) => entry.path === share.path);
+    assert.equal(url.searchParams.get('etag'), file.etag);
+    publicShareReads.push({ id, range: request.headers.range, method: request.method });
+    let data = Buffer.from(text);
+    if (file.name.endsWith('.pdf')) data = pdfBytes;
+    let start = 0;
+    let end = data.length - 1;
+    const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
+    if (range !== null) {
+      start = Number(range[1]);
+      if (range[2] !== '') end = Math.min(end, Number(range[2]));
+    }
+    const headers = {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': end - start + 1,
+      ETag: `"${file.etag}"`,
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store',
+    };
+    if (range !== null) headers['Content-Range'] = `bytes ${start}-${end}/${data.length}`;
+    response.writeHead(range === null ? 200 : 206, headers);
+    if (request.method === 'HEAD') response.end();
+    else response.end(data.subarray(start, end + 1));
+    return;
   }
   if (url.pathname === '/api/v1/admin/account-links') {
     if (!mfaEnabled) {
@@ -825,6 +950,49 @@ async function enterAdminCode(code) {
   await command('Input.insertText', { text: code });
 }
 
+function shareView(share) {
+  const view = { ...share };
+  delete view.token;
+  view.status = 'active';
+  if (share.suspended === true) view.status = 'suspended';
+  else if (view.expires_at !== null && view.expires_at <= modified) view.status = 'expired';
+  else if (view.starts_at !== null && view.starts_at > modified) view.status = 'scheduled';
+  return view;
+}
+
+function refreshSharedBadge(path) {
+  const file = entries.find((entry) => entry.path === path);
+  file.shared = [...publicShares.values()].some(
+    (share) =>
+      share.path === path &&
+      share.suspended !== true &&
+      (share.expires_at === null || share.expires_at > modified),
+  );
+}
+
+function fixtureShare(path, password = '', starts_at = null, expires_at = null) {
+  const file = entries.find((entry) => entry.path === path);
+  const id = ++publicShareSequence;
+  const token = String(id).padStart(64, '0');
+  const share = {
+    id,
+    entry_id: file.id,
+    name: file.name,
+    path,
+    size: file.size,
+    password_protected: password !== '',
+    starts_at,
+    expires_at,
+    created_at: modified,
+    token,
+    url: `${origin}/s#token=${token}`,
+  };
+  publicShares.set(id, share);
+  sharePasswords.set(id, password);
+  refreshSharedBadge(path);
+  return share;
+}
+
 async function checkTrashSelection() {
   async function navigate(label) {
     await evaluate(
@@ -989,6 +1157,194 @@ async function checkTrashSelection() {
     deviceScaleFactor: 1,
     mobile: false,
   });
+}
+
+async function checkPublicShares() {
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  const name = 'Cahier partagé.txt';
+  entries.push({
+    id: 7000,
+    path: name,
+    name,
+    is_directory: false,
+    size: Buffer.byteLength(text),
+    modified,
+    etag: 'fixture-share',
+  });
+  await command('Page.navigate', { url: origin });
+  await ready("document.querySelector('.files-panel') !== null");
+  await evaluate('document.querySelector(\'[aria-label="Vue grille"]\').click()');
+  await ready('document.querySelector(\'.file-card-open[title="Cahier partagé.txt"]\') !== null');
+  await fileAction(name, 'Partager par lien', '.share-manager');
+  await ready("document.querySelector('.share-manager[open]') !== null");
+  await ready(
+    "document.querySelector('.share-collection-toolbar .primary:not(:disabled)') !== null",
+  );
+  await evaluate("document.querySelector('.share-collection-toolbar .primary').click()");
+  await ready("document.querySelector('.share-edit-dialog[open]') !== null");
+  await evaluate("document.querySelector('.share-password-choice input').click()");
+  await ready("document.querySelector('.share-edit-dialog [name=password]') !== null");
+  await evaluate("document.querySelector('.share-edit-dialog [name=password]').focus()");
+  await command('Input.insertText', { text: 'fictional-share-password' });
+  await screenshot('share-create-dialog.png', '.share-edit-dialog');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  await screenshot('share-create-mobile.png', '.share-edit-dialog');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await evaluate("document.querySelector('.share-edit-dialog form').requestSubmit()");
+  await ready(
+    "document.querySelector('.share-edit-dialog') === null && document.querySelector('.share-row') !== null",
+  );
+  const link = await evaluate("document.querySelector('.share-link-field input').value");
+  assert.equal(new URL(link).search, '');
+  assert(new URL(link).hash.startsWith('#token='));
+  await screenshot('share-manager.png', '.share-manager');
+  await evaluate('document.querySelector(\'[aria-label="Fermer les partages"]\').click()');
+  await ready(
+    'document.querySelector(\'[aria-label="Gérer les partages de Cahier partagé.txt"]\') !== null',
+  );
+  await screenshot('files-shared-grid.png');
+  await evaluate(
+    'document.querySelector(\'[aria-label="Gérer les partages de Cahier partagé.txt"]\').click()',
+  );
+  await ready("document.querySelector('.share-manager[open] .share-row') !== null");
+  await evaluate('document.querySelector(\'[aria-label="Fermer les partages"]\').click()');
+  await ready("document.querySelector('.share-manager') === null");
+  await evaluate('document.querySelector(\'[aria-label="Vue liste"]\').click()');
+  await ready("document.querySelector('.file-row .file-share-badge') !== null");
+  await screenshot('files-shared-list.png');
+  await evaluate(
+    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mes partages')).click()",
+  );
+  await ready("document.querySelector('.shares-page .share-row') !== null");
+  assert.equal(await evaluate('location.pathname'), '/shares');
+  await reloadPage();
+  await ready("document.querySelector('.shares-page .share-row') !== null");
+  await screenshot('my-shares.png');
+  await evaluate("document.querySelector('.share-row .button-row button').click()");
+  await ready("document.querySelector('.share-edit-dialog[open]') !== null");
+  await evaluate(`(() => { const form = document.querySelector('.share-edit-dialog form');
+    form.querySelector('[name=starts_at]').value = '2031-04-12T18:30';
+    form.querySelector('[name=expires_at]').value = '2030-04-12T18:30'; form.requestSubmit(); })()`);
+  await ready("document.querySelector('.share-edit-dialog [role=alert]') !== null");
+  assert.equal(publicShares.size, 1);
+  await evaluate(`(() => { const form = document.querySelector('.share-edit-dialog form');
+    form.querySelector('[name=starts_at]').value = ''; form.querySelector('[name=expires_at]').value = '';
+    form.requestSubmit(); })()`);
+  await ready("document.querySelector('.share-edit-dialog') === null");
+  assert.equal(await evaluate("document.querySelector('.share-link-field input').value"), link);
+  const beforeRequests = requestPaths.length;
+  const beforeReads = publicShareReads.length;
+  loggedIn = false;
+  await command('Page.navigate', { url: link });
+  await ready("document.querySelector('.public-share [name=password]') !== null");
+  assert.equal(
+    publicShareReads.length,
+    beforeReads,
+    'Protected shares must not request file bytes before unlocking',
+  );
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.public-share').textContent.includes('Cahier partagé.txt')",
+    ),
+    false,
+  );
+  assert(
+    !requestPaths
+      .slice(beforeRequests)
+      .some((path) => path.startsWith('/api/v1/auth/') || path === '/api/v1/preview-settings'),
+  );
+  await screenshot('public-share-password.png');
+  await evaluate("document.querySelector('.public-share [name=password]').focus()");
+  await command('Input.insertText', { text: 'wrong-password' });
+  await evaluate("document.querySelector('.public-share form').requestSubmit()");
+  await ready("document.querySelector('.public-share [role=alert]') !== null");
+  await evaluate("document.querySelector('.public-share [name=password]').focus()");
+  await command('Input.insertText', { text: 'fictional-share-password' });
+  await evaluate("document.querySelector('.public-share form').requestSubmit()");
+  await ready("document.querySelector('.public-share .text-preview') !== null");
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.public-share .text-preview').textContent.includes('<script>')",
+    ),
+    true,
+  );
+  assert.equal(await evaluate('window.fixtureExecuted === undefined'), true);
+  assert(publicShareReads.length > beforeReads);
+  await screenshot('public-share-text.png');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  await screenshot('public-share-mobile.png');
+  const pdf = entries.find((entry) => entry.name.endsWith('.pdf'));
+  const pdfShare = fixtureShare(pdf.path);
+  const pdfAutomaticLimit = previewSettings.pdf_auto_bytes;
+  previewSettings.pdf_auto_bytes = 0;
+  const privatePdfReads = pdfRequests.length;
+  await command('Page.navigate', { url: pdfShare.url });
+  await ready("document.querySelector('.public-share .preview-unavailable button') !== null");
+  await evaluate("document.querySelector('.public-share .preview-unavailable button').click()");
+  await ready("document.querySelector('.public-share .pdf-preview .page canvas') !== null");
+  assert.equal(
+    pdfRequests.length,
+    privatePdfReads,
+    'Public PDF previews must not request the owner content API',
+  );
+  assert(publicShareReads.some((read) => read.id === pdfShare.id && read.range !== undefined));
+  await screenshot('public-share-pdf-mobile.png');
+  previewSettings.pdf_auto_bytes = pdfAutomaticLimit;
+  pdfShare.suspended = true;
+  refreshSharedBadge(pdf.path);
+  loggedIn = true;
+  await command('Page.navigate', { url: `${origin}/shares` });
+  await ready("document.querySelectorAll('.shares-page .share-row').length === 2");
+  await ready(
+    "document.querySelector('.share-status[data-status=suspended]')?.textContent === 'Suspendu'",
+  );
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  await screenshot('my-shares-mobile.png');
+  const target = `Array.from(document.querySelectorAll('.share-row')).find(row => row.querySelector('strong').textContent === 'Cahier partagé.txt')`;
+  await evaluate(`${target}.querySelector('.danger-text').click()`);
+  await ready("document.querySelector('.share-revoke-dialog[open]') !== null");
+  await evaluate("document.querySelector('.share-revoke-dialog .primary').click()");
+  await ready(
+    "document.querySelectorAll('.share-row').length === 1 && document.querySelector('.share-revoke-dialog') === null",
+  );
+  await command('Page.navigate', { url: link });
+  await ready("document.querySelector('.public-share [role=alert]') !== null");
+  assert.equal(await evaluate("document.querySelector('.public-share-file') === null"), true);
+  const token = new URL(link).hash.slice('#token='.length);
+  assert(
+    requestPaths.every((path) => !path.includes(token)),
+    'Share secrets must stay out of HTTP request URLs',
+  );
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  await command('Page.navigate', { url: origin });
+  await ready("document.querySelector('.workspace') !== null");
 }
 
 async function generateAccountLink(username, code, invite = false) {
@@ -1337,7 +1693,7 @@ async function screenshot(name, selector) {
   });
   writeFileSync(join(output, name), Buffer.from(data, 'base64'));
 }
-async function fileAction(name, action) {
+async function fileAction(name, action, dialog = '.transfer-dialog') {
   await evaluate(`(() => {
     const card = Array.from(document.querySelectorAll('.file-card-open'))
       .find(button => button.title === ${JSON.stringify(name)}).closest('.file-card');
@@ -1345,7 +1701,7 @@ async function fileAction(name, action) {
     Array.from(card.querySelectorAll('.action-menu button'))
       .find(button => button.textContent.trim() === ${JSON.stringify(action)}).click();
   })()`);
-  await ready("document.querySelector('.transfer-dialog[open]') !== null");
+  await ready(`document.querySelector(${JSON.stringify(`${dialog}[open]`)}) !== null`);
 }
 async function beginDrag(name, target) {
   await evaluate(`(() => {
@@ -2455,6 +2811,7 @@ try {
   await evaluate("document.querySelector('.preview-close').click()");
   await checkGalleryNavigation();
   await checkAccountLinks();
+  await checkPublicShares();
   loggedIn = false;
   await command('Emulation.setDeviceMetricsOverride', {
     width: 1440,

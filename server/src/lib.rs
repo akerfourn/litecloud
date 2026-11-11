@@ -21,6 +21,7 @@ mod offline;
 mod paths;
 mod preview_settings;
 mod security;
+mod shares;
 mod state;
 mod storage;
 mod storage_usage;

@@ -36,6 +36,16 @@ async fn test_mfa_encryption_should_authenticate_the_account_and_detect_tamperin
     assert_ne!(first, second, "each envelope must use a fresh nonce");
     assert_eq!(*state.mfa_key.decrypt(&user.id, &first).unwrap(), secret);
     assert!(state.mfa_key.decrypt("another-user", &first).is_err());
+    let shared = state
+        .mfa_key
+        .encrypt_share(&user.id, &secret, &state.secrets)
+        .unwrap();
+    assert_eq!(
+        *state.mfa_key.decrypt_share(&user.id, &shared).unwrap(),
+        secret
+    );
+    assert!(state.mfa_key.decrypt_share(&user.id, &first).is_err());
+    assert!(state.mfa_key.decrypt(&user.id, &shared).is_err());
     let mut corrupted = STANDARD.decode(first).unwrap();
     corrupted[30] ^= 1;
     assert!(
@@ -78,6 +88,6 @@ fn test_database_should_upgrade_v2_without_granting_admin_or_mfa_to_old_sessions
     assert_eq!(
         db.pragma_query_value::<i64, _>(None, "user_version", |row| row.get(0))
             .unwrap(),
-        7
+        8
     );
 }

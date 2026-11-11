@@ -30,6 +30,7 @@ pub struct AppState {
     pub passwords: Arc<Semaphore>,
     pub requests: Arc<Semaphore>,
     pub downloads: Arc<Semaphore>,
+    pub share_downloads: Arc<Semaphore>,
     pub uploads: Arc<Semaphore>,
     pub metadata: Arc<Semaphore>,
     pub filesystem: Arc<Semaphore>,
@@ -39,6 +40,7 @@ pub struct AppState {
     pub mutations: Arc<AsyncMutex<()>>,
     pub dummy_hash: Arc<String>,
     rate: Arc<Mutex<(i64, u32)>>,
+    share_rate: Arc<Mutex<(i64, u32)>>,
     _lock: Arc<fs::File>,
 }
 
@@ -103,6 +105,7 @@ impl AppState {
             passwords: Arc::new(Semaphore::new(1)),
             requests: Arc::new(Semaphore::new(16)),
             downloads: Arc::new(Semaphore::new(8)),
+            share_downloads: Arc::new(Semaphore::new(4)),
             uploads: Arc::new(Semaphore::new(MAX_UPLOADS)),
             metadata: Arc::new(Semaphore::new(2)),
             filesystem: Arc::new(Semaphore::new(8)),
@@ -112,6 +115,7 @@ impl AppState {
             mutations: Arc::new(AsyncMutex::new(())),
             dummy_hash: Arc::new(dummy_hash),
             rate: Arc::new(Mutex::new((0, 0))),
+            share_rate: Arc::new(Mutex::new((0, 0))),
             _lock: Arc::new(lock),
         })
     }
@@ -128,8 +132,16 @@ impl AppState {
     }
 
     pub fn limit_login(&self) -> Result<()> {
+        self.limit_rate(&self.rate)
+    }
+
+    pub fn limit_share_open(&self) -> Result<()> {
+        self.limit_rate(&self.share_rate)
+    }
+
+    fn limit_rate(&self, bucket: &Mutex<(i64, u32)>) -> Result<()> {
         let now = self.now();
-        let mut rate = self.rate.lock().map_err(|_| AppError::internal())?;
+        let mut rate = bucket.lock().map_err(|_| AppError::internal())?;
         if now - rate.0 >= 60 {
             *rate = (now, 0);
         }

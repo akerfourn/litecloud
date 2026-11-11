@@ -4,6 +4,7 @@ import { FileSymbol } from './file-symbol';
 import { Icon } from './icons';
 import { sizeLabel, sizeTitle } from './folder-sizes';
 import { useFolderDrop } from './use-file-move';
+import { FileShareBadge } from './file-share-badge';
 
 export function FileRow({
   entry,
@@ -60,6 +61,7 @@ export function FileRow({
             <FileSymbol entry={entry} />
             <span className="file-name">{entry.name}</span>
           </button>
+          <FileShareBadge entry={entry} onAction={onAction} />
         </div>
       </td>
       <td className="file-size" title={sizeTitle(entry)}>

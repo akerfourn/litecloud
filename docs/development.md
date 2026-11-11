@@ -235,6 +235,13 @@ suppression, progression et maintien des éléments en échec sélectionnés. Le
 requêtes d'un lot restent séquentielles, sans répétition automatique. La liste
 et le quota ne sont actualisés qu'une fois à la fin du traitement.
 
+Les partages publics sont vérifiés avec un fichier fictif : création d'un lien
+protégé, badges en liste et grille, gestion depuis **Mes partages**, refus d'une
+période inversée, maintien du lien après modification et révocation. Les
+parcours anonymes vérifient qu'aucun octet ou nom n'est exposé avant le mot de
+passe, que texte et PDF utilisent les routes du partage et que le secret reste
+absent des URL HTTP. Le presse-papiers réel n'est pas modifié.
+
 ## Linux et macOS
 
 Installer Node 24/npm 11 et Rust avec rustup, puis suivre les mêmes commandes

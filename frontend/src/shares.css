@@ -1,0 +1,208 @@
+.share-manager,
+.share-edit-dialog {
+  width: min(680px, calc(100% - 32px));
+}
+.share-manager-heading,
+.share-collection-toolbar,
+.share-row-heading,
+.public-share-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.share-manager-heading,
+.share-collection-toolbar {
+  margin-bottom: 20px;
+}
+.share-manager-heading > .icon-button {
+  flex-shrink: 0;
+}
+.share-collection-toolbar {
+  flex-wrap: wrap;
+}
+.share-empty {
+  padding: 28px 0;
+  text-align: center;
+  font-size: 13px;
+}
+.share-list {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.share-row {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  min-width: 0;
+}
+.share-row-heading {
+  align-items: flex-start;
+  font-size: 14px;
+}
+.share-row-heading > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.share-path {
+  margin: 5px 0 0;
+}
+.share-status {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 30px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.share-status[data-status='active'] {
+  background: var(--green-soft);
+  color: var(--green-ink);
+}
+.share-status[data-status='scheduled'] {
+  color: var(--text);
+  background: var(--hero);
+}
+.share-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 14px 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+.share-details > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.share-details .icon {
+  width: 13px;
+  height: 13px;
+}
+.share-link-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.share-link-field input {
+  flex: 1;
+  width: 0;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  padding: 10px 12px;
+}
+.share-link-field .icon-button {
+  flex-shrink: 0;
+}
+.share-copy-status {
+  display: block;
+  min-height: 20px;
+}
+.share-row .button-row {
+  justify-content: flex-end;
+}
+.share-row .button-row button {
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.share-collection .danger-text {
+  color: #a64e30;
+}
+:root[data-theme='dark'] .share-collection .danger-text {
+  color: #e7b091;
+}
+.share-password-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+.share-password-choice input {
+  padding: 0;
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: #37664e;
+}
+.share-date-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.share-date-fields input {
+  width: 100%;
+  min-width: 0;
+}
+.share-edit-dialog form > .hint {
+  margin: 0;
+}
+.share-revoke-dialog h2 {
+  margin-bottom: 16px;
+}
+.public-share-locked {
+  max-width: 460px;
+  margin: 48px auto;
+}
+.public-share-locked .dialog-emblem {
+  margin-bottom: 24px;
+}
+.public-share-locked h1 {
+  font-size: 30px;
+  margin-bottom: 24px;
+}
+.public-share-file {
+  max-width: 1200px;
+  margin: 32px auto;
+}
+.public-share-heading {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.public-share-heading > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.public-share-heading .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.public-share-heading h1 {
+  font-size: 26px;
+}
+.public-share-heading .muted {
+  margin: 10px 0 0;
+}
+.public-share-preview {
+  position: relative;
+  height: min(65dvh, 720px);
+  min-height: 320px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  overflow: hidden;
+}
+@media (max-width: 600px) {
+  .share-date-fields {
+    grid-template-columns: 1fr;
+  }
+  .share-row {
+    padding: 16px;
+  }
+  .share-manager,
+  .share-edit-dialog {
+    padding: 22px;
+  }
+  .public-share-file {
+    padding: 18px;
+  }
+  .public-share-heading > .button {
+    width: 100%;
+  }
+}

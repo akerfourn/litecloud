@@ -2,6 +2,7 @@ import { FileActions, type FileActionsProps } from './file-actions';
 import { FileSymbol } from './file-symbol';
 import { sizeLabel, sizeTitle } from './folder-sizes';
 import { useFolderDrop, type FileDrag } from './use-file-move';
+import { FileShareBadge } from './file-share-badge';
 
 export interface FileItemProps extends FileActionsProps {
   onOpen: (path: string) => void;
@@ -37,6 +38,7 @@ export function FileCard({
       {...dropEvents}
     >
       <div className="file-card-actions">
+        <FileShareBadge entry={entry} onAction={onAction} />
         <FileActions entry={entry} busy={busy} onAction={onAction} onRemove={onRemove} />
       </div>
       <button

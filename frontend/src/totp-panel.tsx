@@ -114,8 +114,8 @@ export function TotpPanel({
           d'activer cette protection pour votre compte.
         </p>
         <p>
-          L'activation déconnecte les autres sessions et révoque les accès des applications. Vous
-          devrez reconnecter vos appareils.
+          L'activation déconnecte les autres sessions et révoque les accès des applications et les
+          liens publics. Vous devrez reconnecter vos appareils.
         </p>
         <form onSubmit={submit}>
           <label>
@@ -147,8 +147,8 @@ export function TotpPanel({
         <details>
           <summary>Désactiver le second facteur</summary>
           <p>
-            Vos sessions et accès d'application seront révoqués. Un compte administrateur perd
-            l'accès à l'administration jusqu'à une nouvelle activation du 2FA.
+            Vos sessions, accès d'application et liens publics seront révoqués. Un compte
+            administrateur perd l'accès à l'administration jusqu'à une nouvelle activation du 2FA.
           </p>
           <form onSubmit={submitDisable}>
             <label>

@@ -3,6 +3,12 @@ litecloud (0.10.0-1) UNRELEASED; urgency=medium
   * Add checkbox selection and select-all controls to the trash.
   * Restore or permanently delete selected entries with shared confirmation.
   * Process batches sequentially with progress and retain failed selections.
+  * Add read-only public links with optional passwords and independent date bounds.
+  * Display sharing badges and a lazy-loaded page for managing owned links.
+  * Reuse client preview readers and bounded streaming for anonymous recipients.
+  * Keep link secrets in fragments and encrypted at rest with scoped access grants.
+  * Implement OCS public share creation, listing, updates and revocation.
+  * Revoke delegated links on account security changes and backup restoration.
 
  -- LiteCloud local packaging <root@localhost>  Wed, 11 Nov 2026 08:37:12 +0000
 

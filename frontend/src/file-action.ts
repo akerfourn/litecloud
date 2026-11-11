@@ -11,4 +11,9 @@ export interface FileTransferAction {
   destination?: string;
 }
 
-export type FileAction = FileNameAction | FileTransferAction;
+export interface FileShareAction {
+  kind: 'share';
+  entry: FileEntry;
+}
+
+export type FileAction = FileNameAction | FileTransferAction | FileShareAction;

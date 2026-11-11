@@ -28,7 +28,7 @@ pub async fn status() -> Json<Value> {
 }
 
 pub async fn handle(State(state): State<AppState>, request: Request) -> Result<Response> {
-    let path = request.uri().path();
+    let path = request.uri().path().to_owned();
     let endpoint = path
         .split_once(".php/")
         .map(|(_, tail)| tail)
@@ -50,11 +50,16 @@ pub async fn handle(State(state): State<AppState>, request: Request) -> Result<R
             "dav": {"chunking": "1.0"},
             "files": {"bigfilechunking": true, "blacklisted_files": [], "undelete": false, "versioning": false, "favorites": false},
             "files_sharing": {
-                "api_enabled": false,
+                "api_enabled": true,
                 "federation": {"outgoing": false, "incoming": false},
-                "public": {"enabled": false},
+                "public": {"enabled": true, "password": {"enforced": false},
+                    "expire_date": {"enabled": true, "enforced": false},
+                    "multiple_links": true, "upload": false, "supports_upload_only": false},
+                "sharebymail": {"enabled": false},
+                "share_types": [3],
                 "resharing": false,
-                "user": {"send_mail": false}
+                "user": {"enabled": false, "send_mail": false},
+                "group_sharing": false
             },
             "theming": {
                 "color": "#31594a",
@@ -66,51 +71,55 @@ pub async fn handle(State(state): State<AppState>, request: Request) -> Result<R
         })
     } else {
         let identity = authenticate(&state, request.headers()).await?;
-        match (request.method().as_str(), endpoint) {
-            ("GET", "cloud/user") => {
-                let used = files::usage(&state, &identity.user).await?;
-                json!({
-                    "display-name": identity.user.username,
-                    "displayname": identity.user.username,
-                    "email": "",
-                    "enabled": true,
-                    "id": identity.user.username,
-                    "quota": {
-                        "free": identity.user.quota.saturating_sub(used),
-                        "quota": identity.user.quota,
-                        "relative": (used as f64 / identity.user.quota as f64 * 100.0),
-                        "total": identity.user.quota,
-                        "used": used
+        if endpoint.starts_with("apps/files_sharing/api/v1/") {
+            crate::shares::ocs::handle(&state, identity, request, endpoint).await?
+        } else {
+            match (request.method().as_str(), endpoint) {
+                ("GET", "cloud/user") => {
+                    let used = files::usage(&state, &identity.user).await?;
+                    json!({
+                        "display-name": identity.user.username,
+                        "displayname": identity.user.username,
+                        "email": "",
+                        "enabled": true,
+                        "id": identity.user.username,
+                        "quota": {
+                            "free": identity.user.quota.saturating_sub(used),
+                            "quota": identity.user.quota,
+                            "relative": (used as f64 / identity.user.quota as f64 * 100.0),
+                            "total": identity.user.quota,
+                            "used": used
+                        }
+                    })
+                }
+                ("DELETE", "core/apppassword") => {
+                    if request
+                        .headers()
+                        .get("ocs-apirequest")
+                        .and_then(|value| value.to_str().ok())
+                        != Some("true")
+                    {
+                        return Err(AppError::new(
+                            StatusCode::FORBIDDEN,
+                            "En-tête OCS-APIRequest requis.",
+                        ));
                     }
-                })
-            }
-            ("DELETE", "core/apppassword") => {
-                if request
-                    .headers()
-                    .get("ocs-apirequest")
-                    .and_then(|value| value.to_str().ok())
-                    != Some("true")
-                {
+                    let hash = identity.app_token.ok_or_else(AppError::unauthorized)?;
+                    state
+                        .db
+                        .call(move |db| {
+                            db.execute("DELETE FROM app_tokens WHERE token_hash = ?1", [hash])?;
+                            Ok(())
+                        })
+                        .await?;
+                    json!({})
+                }
+                _ => {
                     return Err(AppError::new(
-                        StatusCode::FORBIDDEN,
-                        "En-tête OCS-APIRequest requis.",
+                        StatusCode::NOT_IMPLEMENTED,
+                        "Cette API OCS n'est pas encore prise en charge.",
                     ));
                 }
-                let hash = identity.app_token.ok_or_else(AppError::unauthorized)?;
-                state
-                    .db
-                    .call(move |db| {
-                        db.execute("DELETE FROM app_tokens WHERE token_hash = ?1", [hash])?;
-                        Ok(())
-                    })
-                    .await?;
-                json!({})
-            }
-            _ => {
-                return Err(AppError::new(
-                    StatusCode::NOT_IMPLEMENTED,
-                    "Cette API OCS n'est pas encore prise en charge.",
-                ));
             }
         }
     };

@@ -3,6 +3,7 @@ import type { EventBus, PDFViewer } from 'pdfjs-dist/types/web/pdf_viewer.compon
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { FileEntry } from './api';
 import { contentUrl } from './file-types';
+import type { PreviewSource } from './preview-source';
 
 export interface PdfSession {
   viewer: PDFViewer;
@@ -17,6 +18,7 @@ export async function openPdf(
   container: HTMLDivElement,
   viewerElement: HTMLDivElement,
   onPage: (page: number) => void,
+  source?: PreviewSource,
 ): Promise<PdfSession> {
   // The viewer component consumes the core's global export; initialize it first.
   const pdf = await import('pdfjs-dist');
@@ -44,7 +46,7 @@ export async function openPdf(
   });
   events.on('pagechanging', (event: { pageNumber: number }) => onPage(event.pageNumber));
   const loading = pdf.getDocument({
-    url: contentUrl(entry.path),
+    url: source?.contentUrl ?? contentUrl(entry.path),
     httpHeaders: { 'If-Match': `"${entry.etag}"` },
     disableAutoFetch: true,
     disableStream: true,

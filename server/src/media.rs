@@ -19,7 +19,7 @@ pub struct MediaQuery {
     etag: String,
 }
 
-fn media_type(path: &str) -> Option<&'static str> {
+pub(crate) fn media_type(path: &str) -> Option<&'static str> {
     let name = path.rsplit('/').next()?;
     let (stem, extension) = name.rsplit_once('.')?;
     if stem.is_empty() {

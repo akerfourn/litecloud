@@ -81,6 +81,8 @@ async fn test_range_download_should_reject_a_stale_if_match_before_returning_any
 mod media;
 #[path = "http/mfa.rs"]
 mod mfa;
+#[path = "http/shares.rs"]
+mod shares;
 struct Fixture {
     state: AppState,
     router: Router,

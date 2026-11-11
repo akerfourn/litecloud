@@ -327,6 +327,7 @@ fn default_properties() -> Vec<Property> {
         (OC, "permissions"),
         (OC, "size"),
         (OC, "favorite"),
+        (OC, "share-types"),
         (NC, "has-preview"),
     ]
     .into_iter()
@@ -358,11 +359,13 @@ fn property_value(property: &Property, entry: &Entry, user: &User, used: u64) ->
         (DAV, "quota-used-bytes") => used.to_string(),
         (DAV, "quota-available-bytes") => user.quota.saturating_sub(used).to_string(),
         (OC, "fileid" | "id") => entry.id.to_string(),
-        (OC, "permissions") if entry.disk.is_directory => "RDNVCK".to_owned(),
+        (OC, "permissions") if entry.disk.is_directory => "DNVCK".to_owned(),
+        (OC, "permissions") if entry.shared => "SRDNVW".to_owned(),
         (OC, "permissions") => "RDNVW".to_owned(),
         (OC, "favorite") | (NC, "is-encrypted") => "0".to_owned(),
         (OC, "owner-id" | "owner-display-name") => escape(&user.username),
         (NC, "has-preview") => "false".to_owned(),
+        (OC, "share-types") if entry.shared => "<p:share-type>3</p:share-type>".to_owned(),
         (OC, "share-types") => String::new(),
         _ => return None,
     };

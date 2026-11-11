@@ -36,6 +36,7 @@ export interface FileEntry {
   size_status?: SizeStatus;
   modified: number;
   etag: string;
+  shared?: boolean;
 }
 
 export interface FolderSize {

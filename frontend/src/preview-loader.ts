@@ -7,6 +7,7 @@ import {
   TEXT_PREVIEW_LIMIT,
 } from './file-types';
 import { MANUAL_IMAGE_LIMIT, MANUAL_TEXT_LIMIT } from './preview-policy';
+import type { PreviewSource } from './preview-source';
 
 export interface ImagePreview {
   kind: 'image';
@@ -59,6 +60,7 @@ export async function loadPreview(
   entry: FileEntry,
   signal: AbortSignal,
   maximum?: number,
+  source?: PreviewSource,
 ): Promise<PreviewContent> {
   const kind = previewType(entry);
   if (kind !== 'image' && kind !== 'text')
@@ -66,12 +68,13 @@ export async function loadPreview(
       415,
       "L'aperçu n'est pas disponible pour ce fichier. Vous pouvez le télécharger.",
     );
-  const response = await fetch(contentUrl(entry.path), {
+  const response = await fetch(source?.contentUrl ?? contentUrl(entry.path), {
     credentials: 'same-origin',
     signal,
     headers: { 'If-Match': `"${entry.etag}"` },
   });
-  if (response.status === 401) window.dispatchEvent(new Event('litecloud-session-expired'));
+  if (response.status === 401 && source?.public !== true)
+    window.dispatchEvent(new Event('litecloud-session-expired'));
   if (!response.ok) {
     const payload: unknown = await response.json().catch(() => null);
     throw new HttpError(response.status, responseError(payload, response.status));

@@ -15,6 +15,9 @@ import { useFileMove } from './use-file-move';
 import { TransferDialog } from './transfer-dialog';
 import { parentPath } from './file-transfer';
 import { galleryNeighbor } from './preview-policy';
+import { lazy, Suspense } from 'preact/compat';
+
+const ShareManager = lazy(() => import('./share-manager'));
 
 interface BrowserProps {
   revision: number;
@@ -126,7 +129,13 @@ export function FileBrowser({
     );
   let dialog = null;
   if (action !== null) {
-    if (action.kind === 'move' || action.kind === 'copy')
+    if (action.kind === 'share')
+      dialog = (
+        <Suspense fallback={<p role="status">Chargement des partages…</p>}>
+          <ShareManager entry={action.entry} onClose={closeAction} onChanged={reload} />
+        </Suspense>
+      );
+    else if (action.kind === 'move' || action.kind === 'copy')
       dialog = (
         <TransferDialog
           entry={action.entry}

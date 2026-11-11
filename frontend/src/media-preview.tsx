@@ -11,10 +11,12 @@ import { errorMessage, HttpError, responseError, type FileEntry } from './api';
 import { mediaUrl } from './file-types';
 import { FileSymbol } from './file-symbol';
 import './media-preview.css';
+import type { PreviewSource } from './preview-source';
 
 interface MediaPreviewProps {
   entry: FileEntry;
   kind: 'audio' | 'video';
+  source?: PreviewSource | undefined;
 }
 
 function installMediaStyles(): void {
@@ -35,7 +37,7 @@ function installMediaStyles(): void {
   document.head.append(stylesheet);
 }
 
-export default function MediaPreview({ entry, kind }: MediaPreviewProps) {
+export default function MediaPreview({ entry, kind, source: previewSource }: MediaPreviewProps) {
   const host = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -60,13 +62,14 @@ export default function MediaPreview({ entry, kind }: MediaPreviewProps) {
       setError(message);
     }
     async function load(container: HTMLDivElement) {
-      const source = mediaUrl(entry);
+      const source = previewSource?.mediaUrl ?? mediaUrl(entry);
       const response = await fetch(source, {
         method: 'HEAD',
         credentials: 'same-origin',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
       });
-      if (response.status === 401) window.dispatchEvent(new Event('litecloud-session-expired'));
+      if (response.status === 401 && previewSource?.public !== true)
+        window.dispatchEvent(new Event('litecloud-session-expired'));
       if (response.status === 412)
         throw new HttpError(412, 'Le fichier a changé. Actualisez le dossier avant de le rouvrir.');
       if (!response.ok) throw new HttpError(response.status, responseError(null, response.status));
@@ -116,7 +119,7 @@ export default function MediaPreview({ entry, kind }: MediaPreviewProps) {
       }
       container.replaceChildren();
     };
-  }, [entry, kind]);
+  }, [entry, kind, previewSource]);
   let artwork = null;
   if (kind === 'audio')
     artwork = (

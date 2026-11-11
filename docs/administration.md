@@ -72,6 +72,10 @@ Conserver une sauvegarde de la base et de la clé MFA avant la mise à jour ; un
 binaire 0.8.x ne peut pas ouvrir le schéma 7. Les comptes et les fichiers
 existants sont conservés, et aucune inscription publique n'est activée.
 
+La version 0.10.0 ajoute le schéma 8 pour les partages publics. Sauvegarder la
+base et `.mfa-key` avant installation : un binaire 0.9.x ne peut pas ouvrir ce
+schéma. La clé protège aussi les secrets des liens, même sans compte avec 2FA.
+
 Préserver une sauvegarde récente des fichiers. Pour conserver aussi l'ancienne
 base avant cette migration, le script suivant sauvegarde **uniquement les
 métadonnées et la configuration** dans un nouveau dossier privé sous `/root`. Il
@@ -234,6 +238,10 @@ Les secrets TOTP sont chiffrés par XChaCha20-Poly1305 dans SQLite, avec une cl�
 aléatoire de 32 octets dans `LITECLOUD_DATA_DIR/.mfa-key`. Le fichier doit
 rester privé : mode 600 sous Linux, compte système `litecloud`. Les codes de
 secours sont stockés seulement sous forme d'empreintes, liées au compte.
+
+Depuis 0.10.0, cette même clé chiffre les jetons des
+[partages publics](public-shares.md), dans un contexte cryptographique distinct.
+Ne pas la retirer au motif qu'aucun compte n'a activé le 2FA.
 
 **Conserver SQLite et sa clé `.mfa-key` ensemble dans les sauvegardes privées.**
 Cette protection ne remplace pas le chiffrement du disque ou des sauvegardes.

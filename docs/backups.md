@@ -98,6 +98,11 @@ reconnecter et autoriser à nouveau les clients Nextcloud.
 sont également révoqués dans la copie restaurée. Les liens transmis avant la
 restauration doivent être régénérés ; les comptes déjà créés restent conservés.
 
+Depuis 0.10.0, la restauration révoque également les partages publics et leurs
+accès temporaires, afin de ne pas réactiver d'anciens liens. Les fichiers
+partagés restent conservés. La clé `.mfa-key` est aussi nécessaire pour vérifier
+les jetons chiffrés, même si aucun compte n'utilise le 2FA.
+
 Depuis 0.6.0, la sauvegarde inclut aussi la clé privée `.mfa-key`, les rôles et
 les secrets TOTP chiffrés. La restauration vérifie que la clé peut déchiffrer
 les seconds facteurs actifs, puis supprime les connexions et configurations 2FA

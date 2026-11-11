@@ -4,7 +4,7 @@ import { Brand, Icon } from './icons';
 import { QuotaMeter } from './quota-meter';
 import { useServerVersion } from './server-version';
 
-export type WorkspaceView = 'files' | 'trash' | 'profile' | 'admin';
+export type WorkspaceView = 'files' | 'trash' | 'shares' | 'profile' | 'admin';
 interface WorkspaceProps {
   user: User;
   view: WorkspaceView;
@@ -55,6 +55,9 @@ export function Workspace({
   function profile() {
     onView('profile');
   }
+  function shares() {
+    onView('shares');
+  }
   function admin() {
     onView('admin');
   }
@@ -93,6 +96,11 @@ export function Workspace({
           <button onClick={profile} aria-pressed={view === 'profile'}>
             <Icon name="user" />
             Mon profil
+            <Icon name="chevron" className="nav-arrow" />
+          </button>
+          <button onClick={shares} aria-pressed={view === 'shares'}>
+            <Icon name="share" />
+            Mes partages
             <Icon name="chevron" className="nav-arrow" />
           </button>
           {adminLink}
