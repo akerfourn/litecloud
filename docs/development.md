@@ -229,6 +229,12 @@ Ce scénario complète les tests de l'API réelle ; il ne remplace pas les tests
 d'intégration du backend ni les essais des applications Nextcloud. Il reste
 séparé de `npm run check` pour ne pas imposer un navigateur aux contributeurs.
 
+La corbeille est aussi vérifiée sur ordinateur et mobile : sélection partielle
+et complète, restauration par lot avec conflit, confirmation ou annulation de la
+suppression, progression et maintien des éléments en échec sélectionnés. Les
+requêtes d'un lot restent séquentielles, sans répétition automatique. La liste
+et le quota ne sont actualisés qu'une fois à la fin du traitement.
+
 ## Linux et macOS
 
 Installer Node 24/npm 11 et Rust avec rustup, puis suivre les mêmes commandes

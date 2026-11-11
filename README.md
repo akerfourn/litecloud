@@ -23,8 +23,9 @@ l'ensemble de ses fonctionnalités.
   lots en arrière-plan et conservées dans SQLite, pour le web et WebDAV.
 - [Totaux de stockage par utilisateur](docs/storage-usage.md), persistants et
   affichés sans parcours du disque, avec une barre distinguant la corbeille.
-- Corbeille avec restauration et suppression définitive confirmée dans le web.
-  Les versions remplacées sont également conservées dans la corbeille.
+- Corbeille avec sélection multiple, restauration et suppression définitive
+  confirmée, à l'unité ou par lot dans le web. Les versions remplacées sont
+  également conservées dans la corbeille.
 - Interface adaptative, thèmes clair/sombre, vues liste/grille, recherche et
   filtres locaux et version du serveur visible.
 - Page **Mon profil** chargée à la demande : informations du compte en lecture

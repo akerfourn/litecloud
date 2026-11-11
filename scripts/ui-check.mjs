@@ -114,6 +114,14 @@ function fixtureAudio() {
 const audioBytes = fixtureAudio();
 const mediaRequests = [];
 const deletions = [];
+const trashEntries = [];
+const trashMutations = [];
+let trashListRequests = 0;
+let quotaRequests = 0;
+let holdTrashMutation = false;
+let pendingTrashMutation = null;
+let activeTrashMutations = 0;
+let maximumTrashMutations = 0;
 const previewSettings = { image_auto_bytes: 0, pdf_auto_bytes: 1048576, text_auto_bytes: 1048576 };
 const entries = [
   ['Documents', true, 0],
@@ -331,7 +339,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === '/api/v1/server') {
-    json({ name: 'LiteCloud', version: '0.9.0' });
+    json({ name: 'LiteCloud', version: '0.10.0' });
     return;
   }
   if (url.pathname === '/api/v1/preview-settings') {
@@ -347,6 +355,48 @@ const server = createServer(async (request, response) => {
     }
     Object.assign(previewSettings, JSON.parse(raw));
     json(previewSettings);
+    return;
+  }
+  if (url.pathname === '/api/v1/trash' && request.method === 'GET') {
+    trashListRequests++;
+    json(trashEntries);
+    return;
+  }
+  if (
+    (url.pathname === '/api/v1/trash/restore' && request.method === 'POST') ||
+    (url.pathname.startsWith('/api/v1/trash/') && request.method === 'DELETE')
+  ) {
+    assert.equal(request.headers['x-litecloud-request'], '1');
+    let id = decodeURIComponent(url.pathname.split('/').at(-1));
+    let action = 'purge';
+    if (request.method === 'POST') {
+      let raw = '';
+      for await (const chunk of request) raw += chunk;
+      id = JSON.parse(raw).id;
+      action = 'restore';
+    }
+    trashMutations.push({ action, id });
+    activeTrashMutations++;
+    maximumTrashMutations = Math.max(maximumTrashMutations, activeTrashMutations);
+    function finish() {
+      activeTrashMutations--;
+      if (action === 'restore' && id === 'trash-version-1') {
+        json({ error: 'Un fichier existe déjà à cet emplacement.' }, 409);
+        return;
+      }
+      const index = trashEntries.findIndex((entry) => entry.id === id);
+      if (index === -1) {
+        json({ error: 'Élément introuvable.' }, 404);
+        return;
+      }
+      trashEntries.splice(index, 1);
+      response.writeHead(204);
+      response.end();
+    }
+    if (holdTrashMutation) {
+      holdTrashMutation = false;
+      pendingTrashMutation = finish;
+    } else finish();
     return;
   }
   if (url.pathname === '/api/v1/trash' && request.method === 'POST') {
@@ -428,6 +478,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === '/api/v1/quota') {
+    quotaRequests++;
     json({ ...accountUsage.camille, quota: 10737418240 });
     return;
   }
@@ -500,7 +551,7 @@ const server = createServer(async (request, response) => {
     response.end();
     return;
   }
-  if (url.pathname === '/api/v1/trash' || url.pathname === '/api/v1/auth/tokens') {
+  if (url.pathname === '/api/v1/auth/tokens') {
     json([]);
     return;
   }
@@ -773,6 +824,173 @@ async function enterAdminCode(code) {
   await evaluate("document.querySelector('dialog[open] [name=admin-code]').focus()");
   await command('Input.insertText', { text: code });
 }
+
+async function checkTrashSelection() {
+  async function navigate(label) {
+    await evaluate(
+      `Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes(${JSON.stringify(label)})).click()`,
+    );
+  }
+  await navigate('Corbeille');
+  await ready("document.querySelector('.trash-panel .empty-state h2') !== null");
+  await screenshot('trash-empty.png');
+  const fixtures = [
+    ['trash-photo', 'Photos anciennes/Souvenir.jpg'],
+    ['trash-version-1', 'Documents/Compte rendu.txt'],
+    ['trash-version-2', 'Documents/Compte rendu.txt'],
+    ['trash-projects', 'Projets anciens'],
+    ['trash-notes', 'Notes à trier.txt'],
+  ].map(([id, path], index) => ({ id, path, deleted_at: modified - index * 3600 }));
+  trashEntries.push(...fixtures);
+  await navigate('Mes fichiers');
+  await ready("document.querySelector('.files-panel') !== null");
+  await navigate('Corbeille');
+  await ready("document.querySelectorAll('.trash-list li').length === 5");
+  assert.equal(
+    await evaluate(
+      "Array.from(document.querySelectorAll('.trash-selection button')).every(button => button.disabled)",
+    ),
+    true,
+    'Batch actions must stay disabled without a selection',
+  );
+  await evaluate(`(() => {
+    const choices = document.querySelectorAll('.trash-list input');
+    choices[0].click(); choices[1].click(); choices[3].click();
+  })()`);
+  await ready("document.querySelector('.trash-selection input').indeterminate === true");
+  assert.equal(await evaluate("document.querySelectorAll('.trash-list input:checked').length"), 3);
+  await screenshot('trash.png');
+  const beforeList = trashListRequests;
+  const beforeQuota = quotaRequests;
+  holdTrashMutation = true;
+  await evaluate(`(() => {
+    const restore = document.querySelector('.trash-selection button');
+    restore.click(); restore.click();
+  })()`);
+  await until(() => pendingTrashMutation !== null, 'held trash mutation');
+  await ready(
+    "document.querySelector('.trash-progress')?.textContent.includes('0 sur 3') === true",
+  );
+  assert.deepEqual(trashMutations, [{ action: 'restore', id: 'trash-photo' }]);
+  assert.equal(
+    await evaluate(
+      "Array.from(document.querySelectorAll('.trash-panel input, .trash-panel button')).every(control => control.disabled)",
+    ),
+    true,
+    'Selection and row actions must remain locked during a batch',
+  );
+  await screenshot('trash-restoring.png');
+  pendingTrashMutation();
+  pendingTrashMutation = null;
+  await ready(
+    "document.querySelector('.trash-result') !== null && document.querySelector('.trash-progress') === null",
+  );
+  await until(() => quotaRequests === beforeQuota + 1, 'quota refreshed after trash batch');
+  assert.equal(trashListRequests, beforeList + 1, 'A batch must refresh the list once');
+  assert.equal(maximumTrashMutations, 1, 'Trash mutations must never run in parallel');
+  assert.deepEqual(trashMutations, [
+    { action: 'restore', id: 'trash-photo' },
+    { action: 'restore', id: 'trash-version-1' },
+    { action: 'restore', id: 'trash-projects' },
+  ]);
+  assert.equal(await evaluate("document.querySelectorAll('.trash-list input:checked').length"), 1);
+  assert.equal(
+    await evaluate(
+      "document.querySelector('.trash-list input:checked').closest('li').textContent.includes('Compte rendu.txt')",
+    ),
+    true,
+  );
+  assert.deepEqual(
+    trashEntries.map((entry) => entry.id),
+    ['trash-version-1', 'trash-version-2', 'trash-notes'],
+  );
+  assert.equal(
+    await evaluate("document.querySelector('.trash-result').textContent.includes('existe déjà')"),
+    true,
+  );
+  await screenshot('trash-conflict.png');
+  await evaluate("document.querySelector('.trash-selection input').click()");
+  await ready("document.querySelectorAll('.trash-list input:checked').length === 3");
+  assert.equal(
+    await evaluate("document.querySelector('.trash-selection input').indeterminate"),
+    false,
+  );
+  await evaluate("document.querySelector('.trash-selection input').click()");
+  await ready("document.querySelectorAll('.trash-list input:checked').length === 0");
+  await evaluate("document.querySelector('.trash-selection input').click()");
+  await ready("document.querySelectorAll('.trash-list input:checked').length === 3");
+  await evaluate("document.querySelector('.trash-selection .danger-text').click()");
+  await ready("document.querySelector('.trash-purge-dialog[open]') !== null");
+  assert.equal(
+    await evaluate(
+      "document.querySelector('#trash-purge-title').textContent.includes('3 éléments')",
+    ),
+    true,
+  );
+  assert.equal(trashMutations.length, 3, 'Opening confirmation must not delete anything');
+  await screenshot('trash-purge-dialog.png', '.trash-purge-dialog');
+  await command('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27,
+  });
+  await command('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27,
+  });
+  await ready("document.querySelector('.trash-purge-dialog') === null");
+  assert.equal(trashMutations.length, 3, 'Cancelling must preserve every selected entry');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 1,
+    mobile: true,
+  });
+  await evaluate('document.querySelector(\'[aria-label="Passer en mode clair"]\').click()');
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  await screenshot('trash-mobile.png');
+  await evaluate("document.querySelector('.trash-list li:last-child .danger-text').click()");
+  await ready("document.querySelector('.trash-purge-dialog[open]') !== null");
+  assert.equal(
+    await evaluate("document.querySelector('#trash-purge-title').textContent"),
+    'Supprimer définitivement cet élément ?',
+  );
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  await screenshot('trash-purge-mobile.png');
+  await evaluate("document.querySelector('.trash-purge-dialog .primary').click()");
+  await ready(
+    "document.querySelectorAll('.trash-list li').length === 2 && document.querySelector('.trash-progress') === null",
+  );
+  assert.deepEqual(trashMutations.at(-1), { action: 'purge', id: 'trash-notes' });
+  assert.equal(await evaluate("document.querySelectorAll('.trash-list input:checked').length"), 2);
+  await evaluate("document.querySelector('.trash-selection .danger-text').click()");
+  await ready("document.querySelector('.trash-purge-dialog[open]') !== null");
+  assert.equal(
+    await evaluate(
+      "document.querySelector('#trash-purge-title').textContent.includes('2 éléments')",
+    ),
+    true,
+  );
+  await evaluate("document.querySelector('.trash-purge-dialog .primary').click()");
+  await ready("document.querySelector('.trash-panel .empty-state h2') !== null");
+  assert.deepEqual(trashMutations.slice(4), [
+    { action: 'purge', id: 'trash-version-1' },
+    { action: 'purge', id: 'trash-version-2' },
+  ]);
+  assert.equal(trashEntries.length, 0);
+  assert.equal(maximumTrashMutations, 1);
+  await evaluate('document.querySelector(\'[aria-label="Passer en mode sombre"]\').click()');
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 1440,
+    height: 1000,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+}
+
 async function generateAccountLink(username, code, invite = false) {
   if (invite) {
     await evaluate(
@@ -1215,7 +1433,7 @@ try {
   );
   await ready("document.querySelector('.storage-meter progress') !== null");
   await ready(
-    "document.querySelector('.workspace-sidebar .server-version')?.textContent.includes('v0.9.0') === true",
+    "document.querySelector('.workspace-sidebar .server-version')?.textContent.includes('v0.10.0') === true",
   );
   await screenshot('files-list.png');
   const initialSizeRequests = folderRequests.length;
@@ -1651,11 +1869,7 @@ try {
   await evaluate('history.forward()');
   await ready("document.querySelector('.profile-page') !== null");
   await screenshot('profile-dark.png');
-  await evaluate(
-    "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Corbeille')).click()",
-  );
-  await ready("document.querySelector('.empty-state h2') !== null");
-  await screenshot('trash.png');
+  await checkTrashSelection();
   await evaluate(
     "Array.from(document.querySelectorAll('.main-navigation button')).find(button => button.textContent.includes('Mes fichiers')).click()",
   );
