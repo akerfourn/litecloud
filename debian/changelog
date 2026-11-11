@@ -1,4 +1,4 @@
-litecloud (0.9.0-1) UNRELEASED; urgency=medium
+litecloud (0.9.0-1) unstable; urgency=medium
 
   * Add admin-issued invitations and password reset links without email delivery.
   * Keep access secrets in URL fragments and store only token hashes.
@@ -12,7 +12,7 @@ litecloud (0.9.0-1) UNRELEASED; urgency=medium
   * Support direct profile navigation, reload and browser history.
   * Distinguish profile and server administration navigation icons.
 
- -- LiteCloud local packaging <root@localhost>  Sun, 08 Nov 2026 15:12:46 +0000
+ -- LiteCloud local packaging <root@localhost>  Tue, 10 Nov 2026 22:06:01 +0000
 
 litecloud (0.8.1-1) unstable; urgency=medium
 
