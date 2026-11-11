@@ -32,7 +32,7 @@ async fn test_pending_share_creation_should_recheck_revoked_browser_and_app_cred
         state.db.call(move |db| {
             db.execute("INSERT INTO sessions(token_hash, user_id, expires_at) VALUES ('pending-session', ?1, 2000000000)", [&uid])?;
             db.execute("INSERT INTO app_tokens(token_hash, user_id, name, created_at) VALUES ('pending-app', ?1, 'Fixture', 1800000000)", [&uid])?;
-            super::owner::check_actor(db, &checked, 1800000000)
+            crate::auth::require_current_identity(db, &checked, 1800000000)
         }).await.unwrap();
         let guard = state.mutations.clone().lock_owned().await;
         let worker = state.clone();

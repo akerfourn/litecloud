@@ -32,20 +32,20 @@ thème sont les seules préférences enregistrées dans `localStorage`. Les poli
 système, icônes et illustrations SVG sont locales.
 
 Un aperçu ne télécharge que le fichier sélectionné. Les textes UTF-8 sont
-affichés comme du texte, avec une limite réelle de 1 Mio ; les images raster
-sont limitées à 20 Mio et 40 millions de pixels après décodage. Les flux sont
-bornés même sans `Content-Length`, les ETag sont vérifiés et une fermeture
-annule la requête. Les URL de blobs sont libérées. HTML, SVG et PDF sont
-proposés au téléchargement sans exécution ni intégration dans une iframe. Le
-quota est demandé après un court délai, puis après les mutations, sans polling
-continu.
+affichés comme du texte, y compris HTML, SVG et Markdown, sans injection de
+HTML. Les images raster et textes ont des limites réelles de téléchargement ;
+les ETag sont vérifiés, une fermeture annule les requêtes et les URL de blobs
+sont libérées. PDF.js lit les PDF par portions, sans gestionnaire de scripts PDF
+ni liens externes actifs. Les médias attendent une action explicite avant
+lecture. Voir les [lecteurs et seuils](previews.md). Le quota est demandé après
+un court délai, puis après les mutations, sans polling continu.
 
 ## Persistance
 
 ```text
 data/
   litecloud.sqlite3           comptes, vérificateurs, sessions, appareils, index
-  .mfa-key                   clé privée de chiffrement des secrets TOTP
+  .mfa-key                   clé privée des secrets TOTP et des liens publics
   .instance.lock             verrou exclusif du processus
   users/<identifiant-stable>/
     files/                   fichiers accessibles à cet utilisateur
@@ -98,9 +98,10 @@ expirées sont nettoyées lors de l'ouverture d'un nouvel envoi.
 
 ## Authentification et isolation
 
-- Comptes créés depuis une commande locale, sans inscription publique ni mot de
-  passe par défaut. Mots de passe de 8 caractères minimum, maximum 1024 octets.
-  Une phrase de passe longue et unique reste conseillée pour un accès distant.
+- Comptes créés depuis une commande locale ou une invitation émise par un
+  administrateur avec 2FA, sans inscription publique ni mot de passe par défaut.
+  Mots de passe de 8 caractères minimum, maximum 1024 octets. Une phrase de
+  passe longue et unique reste conseillée pour un accès distant.
 - Argon2id avec les paramètres natifs de la bibliothèque retenue : 19 Mio, deux
   passes, un degré de parallélisme. Un seul calcul de mot de passe à la fois et
   une limite globale de 30 tentatives de connexion par minute.
@@ -109,16 +110,23 @@ expirées sont nettoyées lors de l'ouverture d'un nouvel envoi.
   base.
 - Cookies HttpOnly, SameSite=Lax et Secure sous HTTPS, préfixe `__Host-` sous
   HTTPS, expiration fixe à 24 heures. Pas de jeton dans le stockage web du
-  navigateur.
+  navigateur. Plusieurs en-têtes `Cookie` sont lus ensemble ; un cookie de
+  session répété ou plusieurs en-têtes `Authorization` font refuser l'accès.
 - Mutations web protégées par origine exacte et en-tête personnalisé, y compris
   la connexion et l'autorisation d'un appareil. Aucun CORS permissif.
 - Login Flow v2 : demande valable 20 minutes, autorisation explicite, remise du
   jeton une seule fois pendant cinq minutes. Jetons d'appareil indépendants,
   révocables et limités à 20 par compte. Mot de passe principal refusé en
-  WebDAV.
-- Changer un mot de passe révoque sessions et appareils. Les écritures de
-  fichiers revérifient l'accès avant publication ; les téléchargements déjà
-  ouverts ne peuvent pas être rappelés.
+  WebDAV. La session, son expiration, l'état du compte et le second facteur sont
+  revérifiés dans la transaction qui crée le jeton ou approuve la demande
+  Nextcloud. Une requête en attente ne peut recréer un accès après révocation.
+- Le rôle administrateur exige une session navigateur validée avec 2FA. Chaque
+  modification d'administration vérifie et consomme un code TOTP frais dans la
+  même transaction que la modification. Les échecs de vérification sont
+  conservés et les codes déjà employés refusés.
+- Changer un mot de passe révoque sessions, appareils et liens publics. Les
+  écritures de fichiers revérifient l'accès avant publication ; les
+  téléchargements déjà ouverts ne peuvent pas être rappelés.
 - Chemins relatifs validés, composants `.`/`..` et caractères de contrôle
   refusés. Les contraintes de noms Windows s'appliquent aux hôtes Windows ;
   Linux conserve les caractères imprimables littéraux, dont `*`, `:` et `\`. Les
@@ -144,7 +152,8 @@ n'est pas chiffré par l'application au repos.
   restent réservés tant que le travail ou son nettoyage continue, même après
   l'annulation de la requête HTTP.
 - Seize requêtes actives, deux envois et huit téléchargements simultanés
-  maximum.
+  maximum. Les téléchargements publics utilisent au plus quatre de ces huit
+  places, conservées jusqu'à la fin du flux ou sa fermeture.
 - Deux réponses `PROPFIND` simultanées, XML entrant limité à 64 Kio, sortant à 4
   Mio, entités DTD interdites et nombre de nœuds/propriétés borné.
 - JSON/formulaires limités à 16 Kio. Lecture des petites requêtes bornée dans le
@@ -250,3 +259,60 @@ des dossiers vides.
 Références :
 [OWASP, stockage des mots de passe](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html),
 [confinement cap-std](https://docs.rs/cap-std/latest/cap_std/fs/struct.Dir.html).
+
+## Revue de sécurité du 11 novembre 2026
+
+La revue du code 0.10.0 couvre l'authentification, TOTP, l'administration, les
+invitations et réinitialisations, WebDAV/OCS, les partages publics, les accès au
+stockage, les prévisualisations et les exemples nginx/systemd. Les contrôles
+d'accès doivent rester côté serveur, conformément au principe de
+[vérification systématique des autorisations OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html#validate-the-permissions-on-every-request).
+
+### Corrections
+
+- **Révocation et délégation concurrentes** : une session validée au début d'une
+  requête pouvait encore créer un jeton d'appareil ou approuver une demande
+  Nextcloud après sa révocation. Le nouveau jeton aurait alors survécu à cette
+  révocation. La vérification du compte, de la session, de son expiration et du
+  second facteur est désormais atomique avec la délégation. Les partages
+  utilisent le même contrôle centralisé. Les tests conservent une identité
+  initialement valide, révoquent l'accès puis vérifient que ni jeton ni demande
+  approuvée ne sont créés.
+- **En-têtes ambigus** : la lecture des cookies prend maintenant en compte
+  toutes les lignes `Cookie`, refuse un cookie de session répété et accepte les
+  autres cookies sur des lignes séparées. Plusieurs en-têtes `Authorization`
+  sont refusés. Il s'agit d'un durcissement du traitement des identifiants ;
+  aucun contournement d'accès n'a été démontré par ce seul cas.
+
+### Vérifications effectuées
+
+- 121 tests Rust réussis sous Windows, dont 54 scénarios HTTP, avec données
+  fictives et horloge contrôlée. Les tests propres à Unix restent à exécuter
+  sous Linux ; la CI prévoit les deux systèmes.
+- 38 tests frontend et six tests de scripts réussis ; TypeScript, ESLint, Clippy
+  et les contrôles de formatage passent.
+- `npm audit` : aucune vulnérabilité connue signalée pour les dépendances
+  verrouillées, y compris celles de développement.
+- `cargo-audit` 0.23.0 : aucune vulnérabilité ni alerte signalée pour les 223
+  dépendances du verrouillage. Base
+  [RustSec](https://github.com/RustSec/advisory-db) au commit
+  `901cf64f2d04dc7f9f26bbbd50a3010378de034d`, 1 453 avis consultés.
+
+### Limites et points restant à traiter
+
+Les quotas de requêtes et de calculs bornent les ressources, mais les limites de
+tentatives de connexion et d'ouverture publique restent globales. Un attaquant
+peut consommer ces budgets et gêner temporairement les utilisateurs. Une
+limitation par source au reverse proxy constituerait une protection
+complémentaire ; les budgets globaux restent utiles pour la RAM du serveur.
+
+Les fichiers et sauvegardes restent lisibles par un opérateur ayant accès au
+disque. Le chiffrement des secrets protège notamment une fuite de SQLite sans sa
+clé ; il ne protège pas contre la compromission du compte système LiteCloud ou
+de root. Les fichiers déjà transmis à un destinataire ne sont pas révocables.
+
+Cette revue n'inclut pas de test d'intrusion du serveur distant, de mesure de
+résistance à une saturation réseau, ni de contrôle de la configuration
+effectivement installée. Aucun paquet n'a été produit ou déployé pendant la
+revue. Les résultats des scanners sont datés et ne garantissent pas l'absence de
+vulnérabilités inconnues.

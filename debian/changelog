@@ -9,6 +9,8 @@ litecloud (0.10.0-1) UNRELEASED; urgency=medium
   * Keep link secrets in fragments and encrypted at rest with scoped access grants.
   * Implement OCS public share creation, listing, updates and revocation.
   * Revoke delegated links on account security changes and backup restoration.
+  * Recheck browser access atomically before issuing tokens or approving clients.
+  * Reject ambiguous session cookies and repeated Authorization headers.
 
  -- LiteCloud local packaging <root@localhost>  Wed, 11 Nov 2026 08:37:12 +0000
 

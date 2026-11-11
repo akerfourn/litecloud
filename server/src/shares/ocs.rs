@@ -235,7 +235,7 @@ pub async fn handle(
     let existing = state
         .db
         .call(move |db| {
-            super::owner::check_actor(db, &actor, clock())?;
+            auth::require_current_identity(db, &actor, clock())?;
             super::lookup(db, id, &uid)
         })
         .await?

@@ -7,26 +7,12 @@ use zeroize::Zeroizing;
 
 use super::{Create, Record, SELECT, Share, Update, lookup, missing, read, validate_period};
 use crate::{
-    auth::Identity,
+    auth::{Identity, require_current_identity},
     error::{AppError, Result},
     files,
     security::{digest, hash_password, hex},
     state::AppState,
 };
-
-pub(super) fn check_actor(db: &rusqlite::Connection, identity: &Identity, now: i64) -> Result<()> {
-    let valid: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = ?1 AND u.enabled = 1 AND
-         ((?2 IS NOT NULL AND EXISTS(SELECT 1 FROM sessions s WHERE s.user_id = u.id
-           AND s.token_hash = ?2 AND s.expires_at > ?3 AND (s.mfa_verified = 1 OR NOT EXISTS
-             (SELECT 1 FROM totp_credentials WHERE user_id = u.id))))
-          OR (?4 IS NOT NULL AND EXISTS(SELECT 1 FROM app_tokens t WHERE t.user_id = u.id AND t.token_hash = ?4))))",
-        params![identity.user.id, identity.session, now, identity.app_token], |row| row.get(0))?;
-    if !valid {
-        return Err(AppError::unauthorized());
-    }
-    Ok(())
-}
 
 async fn password_hash(
     state: &AppState,
@@ -54,7 +40,7 @@ pub async fn list(
     let actor = identity.clone();
     let clock = state.secrets.now.clone();
     let records = state.db.call(move |db| {
-        check_actor(db, &actor, clock())?;
+        require_current_identity(db, &actor, clock())?;
         let mut statement = db.prepare(&format!(
             "{SELECT} AND s.user_id = ?1 AND (?2 IS NULL OR e.path = ?2) ORDER BY s.created_at DESC, s.id DESC"))?;
         Ok(statement.query_map(params![uid, path], read)?.collect::<rusqlite::Result<Vec<Record>>>()?)
@@ -97,7 +83,7 @@ pub async fn create(
         let _permit = permit;
         let transaction = db.transaction()?;
         let now = clock();
-        check_actor(&transaction, &actor, now)?;
+        require_current_identity(&transaction, &actor, now)?;
         let count: i64 = transaction.query_row("SELECT COUNT(*) FROM public_shares WHERE user_id = ?1", [&uid], |row| row.get(0))?;
         if count >= 1000 { return Err(AppError::bad_request("Limite de 1 000 liens de partage atteinte.")); }
         transaction.execute(
@@ -130,7 +116,7 @@ pub async fn update(
         let _guard = guard;
         let _permit = permit;
         let transaction = db.transaction()?;
-        check_actor(&transaction, &actor, clock())?;
+        require_current_identity(&transaction, &actor, clock())?;
         lookup(&transaction, id, &uid)?;
         transaction.execute(
             "UPDATE public_shares SET starts_at = ?1, expires_at = ?2,
@@ -155,7 +141,7 @@ pub async fn revoke(state: &AppState, identity: &Identity, id: i64) -> Result<()
         .call(move |db| {
             let _guard = guard;
             let transaction = db.transaction()?;
-            check_actor(&transaction, &actor, clock())?;
+            require_current_identity(&transaction, &actor, clock())?;
             if transaction.execute(
                 "DELETE FROM public_shares WHERE id = ?1 AND user_id = ?2",
                 params![id, uid],

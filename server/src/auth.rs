@@ -18,6 +18,8 @@ use crate::{
 };
 
 mod poll_input;
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone)]
 pub struct Identity {
@@ -46,7 +48,11 @@ pub(crate) fn session_cookie(state: &AppState, token: &str, max_age: u64) -> Hea
 }
 
 pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Identity> {
-    if let Some(value) = headers.get("authorization") {
+    let mut authorization = headers.get_all("authorization").iter();
+    if let Some(value) = authorization.next() {
+        if authorization.next().is_some() {
+            return Err(AppError::unauthorized());
+        }
         let encoded = value
             .to_str()
             .ok()
@@ -74,21 +80,22 @@ pub async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Ident
             app_token: Some(hash),
         });
     }
-    let cookies = headers
-        .get("cookie")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("");
     let prefix = format!("{}=", cookie_name(state));
-    let mut values = cookies
-        .split(';')
-        .filter_map(|cookie| cookie.trim().strip_prefix(&prefix));
-    let token = values
-        .next()
+    let mut token = None;
+    for header in headers.get_all("cookie") {
+        let cookies = header.to_str().map_err(|_| AppError::unauthorized())?;
+        for cookie in cookies.split(';') {
+            if let Some(value) = cookie.trim().strip_prefix(&prefix) {
+                if token.is_some() {
+                    return Err(AppError::unauthorized());
+                }
+                token = Some(value);
+            }
+        }
+    }
+    let token = token
         .filter(|token| token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or_else(AppError::unauthorized)?;
-    if values.next().is_some() {
-        return Err(AppError::unauthorized());
-    }
     let hash = digest(token);
     let user = state.db.credential(hash.clone(), None, state.now()).await?;
     Ok(Identity {
@@ -125,6 +132,25 @@ pub async fn browser_identity(
         return Err(AppError::unauthorized());
     }
     Ok(identity)
+}
+
+// Call inside the transaction granting access: credentials may be revoked while work is queued.
+pub(crate) fn require_current_identity(
+    db: &rusqlite::Connection,
+    identity: &Identity,
+    now: i64,
+) -> Result<()> {
+    let valid: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM users u WHERE u.id = ?1 AND u.enabled = 1 AND
+         ((?2 IS NOT NULL AND EXISTS(SELECT 1 FROM sessions s WHERE s.user_id = u.id
+           AND s.token_hash = ?2 AND s.expires_at > ?3 AND (s.mfa_verified = 1 OR NOT EXISTS
+             (SELECT 1 FROM totp_credentials WHERE user_id = u.id))))
+          OR (?4 IS NOT NULL AND EXISTS(SELECT 1 FROM app_tokens t WHERE t.user_id = u.id AND t.token_hash = ?4))))",
+        params![identity.user.id, identity.session, now, identity.app_token], |row| row.get(0))?;
+    if !valid {
+        return Err(AppError::unauthorized());
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -409,24 +435,31 @@ pub async fn tokens(
     Ok(Json(tokens))
 }
 
-pub async fn create_app_token(
+async fn create_app_token(
     state: &AppState,
-    user_id: String,
+    identity: &Identity,
     name: String,
 ) -> Result<(i64, Zeroizing<String>)> {
+    if identity.session.is_none() {
+        return Err(AppError::unauthorized());
+    }
     if name.is_empty() || name.len() > 100 || name.chars().any(char::is_control) {
         return Err(AppError::bad_request("Nom d'appareil invalide."));
     }
     let token = Zeroizing::new(format!("lc_app_{}", state.random()?));
     let hash = digest(&token);
-    let now = state.now();
+    let actor = identity.clone();
+    let clock = state.secrets.now.clone();
     let id = state
         .db
         .call(move |db| {
             let transaction = db.transaction()?;
+            let now = clock();
+            require_current_identity(&transaction, &actor, now)?;
+            let user_id = &actor.user.id;
             let count: i64 = transaction.query_row(
                 "SELECT COUNT(*) FROM app_tokens WHERE user_id = ?1",
-                [&user_id],
+                [user_id],
                 |row| row.get(0),
             )?;
             if count >= 20 {
@@ -436,9 +469,10 @@ pub async fn create_app_token(
                 ));
             }
             transaction.execute(
-            "INSERT INTO app_tokens(token_hash, user_id, name, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![hash, user_id, name, now],
-        )?;
+                "INSERT INTO app_tokens(token_hash, user_id, name, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![hash, user_id, name, now],
+            )?;
             let id = transaction.last_insert_rowid();
             transaction.commit()?;
             Ok(id)
@@ -452,8 +486,8 @@ pub async fn new_token(
     headers: HeaderMap,
     Json(input): Json<TokenInput>,
 ) -> Result<Json<serde_json::Value>> {
-    let user = browser_identity(&state, &headers, true).await?.user;
-    let (id, token) = create_app_token(&state, user.id, input.name).await?;
+    let identity = browser_identity(&state, &headers, true).await?;
+    let (id, token) = create_app_token(&state, &identity, input.name).await?;
     Ok(Json(serde_json::json!({"id": id, "token": &**token})))
 }
 
@@ -561,17 +595,31 @@ pub async fn approve_flow(
     headers: HeaderMap,
     Json(input): Json<FlowApproval>,
 ) -> Result<StatusCode> {
-    let user = browser_identity(&state, &headers, true).await?.user;
-    let hash = digest(&input.flow);
-    let now = state.now();
+    let identity = browser_identity(&state, &headers, true).await?;
+    authorize_flow(&state, &identity, &input.flow).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn authorize_flow(state: &AppState, identity: &Identity, flow: &str) -> Result<()> {
+    if identity.session.is_none() {
+        return Err(AppError::unauthorized());
+    }
+    let hash = digest(flow);
+    let actor = identity.clone();
+    let clock = state.secrets.now.clone();
     let count = state
         .db
         .call(move |db| {
-            Ok(db.execute(
+            let transaction = db.transaction()?;
+            let now = clock();
+            require_current_identity(&transaction, &actor, now)?;
+            let count = transaction.execute(
                 "UPDATE login_flows SET user_id = ?1, expires_at = ?2
              WHERE browser_hash = ?3 AND user_id IS NULL AND expires_at > ?4",
-                params![user.id, now + 300, hash, now],
-            )?)
+                params![actor.user.id, now + 300, hash, now],
+            )?;
+            transaction.commit()?;
+            Ok(count)
         })
         .await?;
     if count != 1 {
@@ -580,7 +628,7 @@ pub async fn approve_flow(
             "Demande de connexion expirée ou déjà utilisée.",
         ));
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 pub async fn poll_flow(
