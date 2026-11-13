@@ -63,9 +63,9 @@ l'ensemble de ses fonctionnalités.
 
 ## Premier démarrage local
 
-Prérequis : Rust 1.99.1 avec rustfmt/Clippy, Node 24.15+ (24.x), npm 11.x. Les
-versions et dépendances sont verrouillées. Les commandes npm utilisent
-automatiquement le Rust local de `.tools`, sinon celui du `PATH`. Voir le
+Prérequis : Rust stable avec rustfmt/Clippy, Node 24.15+ (24.x), npm 11.x. Les
+dépendances sont verrouillées. Les commandes npm utilisent l'installation Rust
+du `PATH`, ou celle du profil utilisateur. Voir le
 [guide Windows](docs/development.md) si nécessaire.
 
 Depuis la racine, **avant de démarrer le backend** :

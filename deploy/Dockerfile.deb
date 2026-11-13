@@ -8,10 +8,13 @@ RUN npm ci --no-audit --no-fund
 COPY frontend ./frontend
 RUN npm run build:web
 
-FROM rust:1.99.1-bookworm AS package
+FROM rust:bookworm AS package
+# Use the compiler shipped by the floating stable image without downloading a second toolchain.
+ENV RUSTUP_TOOLCHAIN=${RUST_VERSION}
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential debhelper fakeroot \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup component add rustfmt clippy
 WORKDIR /build
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY server ./server

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { constants } from 'node:os';
+import { constants, homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { resolveCargo } from './rust-environment.mjs';
 
@@ -8,7 +8,7 @@ const projectDirectory = fileURLToPath(new URL('../', import.meta.url));
 
 function runCargo() {
   const { command, environment } = resolveCargo({
-    projectDirectory,
+    homeDirectory: homedir(),
     platform: process.platform,
     environment: process.env,
     fileExists: existsSync,

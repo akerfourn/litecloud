@@ -16,8 +16,9 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
-      - name: Install the pinned Rust toolchain
-        run: rustup show
+      - name: Install the stable Rust toolchain
+        run: >-
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Lint

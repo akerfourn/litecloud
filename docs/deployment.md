@@ -23,11 +23,13 @@ d'une réinstallation, mise à jour et désinstallation avant d'exporter
 liste explicite de sources ; ni `data/`, ni `.env`, ni `.git`, ni les exports
 personnels ne sont envoyés au constructeur.
 
-La base de compilation est Debian 12 (bookworm), avec glibc. Le paquet déclare
-les dépendances réellement nécessaires grâce à `dh_shlibdeps`. Le parcours
-d'installation et le proxy nginx sont vérifiés dans Ubuntu 22.04 amd64, avec
-glibc 2.35 et systemd 249. Le paquet demande glibc 2.34 au minimum ; ce n'est
-pas un binaire universel. Pour ARM64, la commande accepte
+La base de compilation est Debian 12 (image officielle `rust:bookworm`), avec
+Rust stable et glibc. Le compilateur fourni par l'image est utilisé directement,
+sans seconde toolchain ni numéro de version Rust fixé dans le Dockerfile. Le
+paquet déclare les dépendances réellement nécessaires grâce à `dh_shlibdeps`. Le
+parcours d'installation et le proxy nginx sont vérifiés dans Ubuntu 22.04 amd64,
+avec glibc 2.35 et systemd 249. Le paquet demande glibc 2.34 au minimum ; ce
+n'est pas un binaire universel. Pour ARM64, la commande accepte
 `npm run package:deb -- linux/arm64` ; Docker doit pouvoir construire pour cette
 architecture, qui nécessite sa propre validation.
 

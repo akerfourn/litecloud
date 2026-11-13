@@ -2,13 +2,13 @@
 
 ## État constaté sur ce PC
 
-Lors de l'initialisation du projet :
+Sur ce PC :
 
 - Git est installé.
 - Volta 2.0.2 fournit Node 24.15.0 et npm 11.12.1.
 - Visual Studio 2022 Build Tools contient les outils C++ x64/x86.
 - Le Windows SDK 10.0.26100.0 est présent.
-- Rust n'était pas installé dans le profil utilisateur.
+- Rust est installé avec rustup dans le profil utilisateur, hors du dépôt.
 
 Il n'est donc pas nécessaire de réinstaller Node ou les Build Tools. `winget`
 n'était pas disponible ; les instructions ci-dessous n'en dépendent pas.
@@ -27,9 +27,20 @@ n'était pas disponible ; les instructions ci-dessous n'en dépendent pas.
    cargo --version
    ```
 
-`rust-toolchain.toml` sélectionne Rust 1.99.1 et les composants rustfmt/Clippy.
-Rustup télécharge cette version si elle manque. Il n'est pas nécessaire
-d'installer une toolchain nightly, WSL ou Visual Studio complet.
+`rust-toolchain.toml` sélectionne le canal `stable` et les composants
+rustfmt/Clippy. Rustup utilise la version stable installée et télécharge les
+composants manquants. Il n'est pas nécessaire d'installer une toolchain nightly,
+WSL ou Visual Studio complet.
+
+Pour actualiser le compilateur partagé :
+
+```powershell
+rustup update stable
+```
+
+Le champ `rust-version` de Cargo indique une version minimale, sans imposer
+cette version exacte. Les dépendances restent verrouillées par `Cargo.lock` ; le
+compilateur peut évoluer après une mise à jour de `stable`.
 
 Sur un autre PC Windows, installer d'abord les prérequis C++ si nécessaire :
 [instructions Microsoft](https://learn.microsoft.com/en-us/windows/dev-environment/rust/setup).
@@ -37,40 +48,35 @@ Sélectionner « Développement Desktop en C++ » avec MSVC x64/x86 et un Window
 SDK. L'absence de `cl.exe` dans un terminal PowerShell ordinaire ne signifie pas
 que les Build Tools sont absents ; Rust sait détecter leur installation.
 
-## Sélection automatique de Rust
+## Installation Rust partagée
 
-La validation initiale a installé Rust dans `.tools/cargo` et `.tools/rustup`,
-sans modifier le PATH persistant ni le profil utilisateur. Ce répertoire est
-ignoré par Git et n'existe pas dans un nouveau clone.
+Les commandes npm utilisent l'installation Rust disponible dans le `PATH`. Si
+Cargo n'y apparaît pas encore, elles cherchent aussi son emplacement utilisateur
+habituel : `%USERPROFILE%\.cargo\bin` sous Windows, `~/.cargo/bin` sous
+Linux/macOS, ou `$CARGO_HOME/bin` si cette variable est définie. L'ancienne
+installation dans `.tools` n'est plus sélectionnée.
 
-Les commandes npm sélectionnent automatiquement Rust :
+Le script `scripts/cargo.mjs` conserve `CARGO_HOME`, `RUSTUP_HOME` et la
+configuration Rust de l'utilisateur. Il ne modifie ni le PATH persistant, ni le
+profil utilisateur, ni la politique PowerShell. Si nécessaire, il ajoute le
+dossier `bin` utilisateur au PATH de son seul processus enfant, pour les
+sous-commandes et outils Rust. `npm run dev:server`, `build`, `check`, `preview`
+et `format` utilisent tous ce script.
 
-- Si `.tools/cargo/bin/cargo` (`cargo.exe` sous Windows) existe, elles utilisent
-  cette installation avec `CARGO_HOME` et `RUSTUP_HOME` locaux, et ajoutent son
-  répertoire `bin` au `PATH` du processus lancé.
-- Sinon, elles utilisent le Cargo disponible dans le `PATH` en conservant la
-  configuration Rust de l'utilisateur.
-
-Le script `scripts/cargo.mjs` configure uniquement le processus enfant : aucun
-changement du terminal, du profil utilisateur ou de la politique PowerShell.
-`npm run dev:server`, `build`, `check` et `format` l'utilisent déjà.
-
-Pour une autre commande Cargo, utiliser la même sélection automatique :
+Pour une autre commande Cargo :
 
 ```powershell
 npm run cargo -- --version
 npm run cargo -- test --workspace --locked
 ```
 
-Le lancement direct de `cargo` utilise toujours l'environnement du terminal. Les
-scripts ne téléchargent pas d'installateur. Rustup peut télécharger la toolchain
-déclarée dans `rust-toolchain.toml` si elle manque, comme lors d'un lancement
-direct. Une installation locale incomplète provoque une erreur explicite ; une
-commande Cargo qui échoue conserve son code de sortie.
-
-L'installation habituelle via rustup reste utile pour travailler sur plusieurs
-projets. Le Rust local reste prioritaire tant qu'il est présent ; supprimer
-manuellement `.tools` permet alors de revenir à l'installation habituelle.
+Le lancement direct de `cargo` utilise toujours l'environnement du terminal ;
+rouvrir celui-ci après une installation de Rust pour récupérer le nouveau PATH.
+Les scripts ne téléchargent pas d'installateur. Rustup peut télécharger la
+toolchain déclarée dans `rust-toolchain.toml` si elle manque, comme lors d'un
+lancement direct. Elle est conservée dans l'installation partagée, sans changer
+la toolchain par défaut utilisée par les autres projets. Une commande Cargo qui
+échoue conserve son code de sortie.
 
 ## Node et npm
 
@@ -266,9 +272,9 @@ prépare un artefact Linux téléchargeable, sans déploiement automatique. Voir
 
 ## Dépannage
 
-- **`cargo` introuvable :** utiliser `npm run cargo -- ...` pour bénéficier du
-  Rust local. Si aucune installation locale n'existe, installer Rust avec rustup
-  et rouvrir le terminal.
+- **`cargo` introuvable :** installer Rust avec rustup et rouvrir le terminal.
+  `npm run cargo -- ...` reconnaît aussi l'installation utilisateur standard
+  lorsque le PATH du terminal n'a pas encore été actualisé.
 - **Erreur `link.exe` / `kernel32.lib` :** vérifier les composants MSVC et
   Windows SDK dans Visual Studio Installer.
 - **PowerShell refuse `npm.ps1` :** utiliser `npm.cmd` à la place de `npm`, sans
