@@ -19,6 +19,9 @@ l'ensemble de ses fonctionnalités.
   gestion des quotas réservée aux sessions administrateur validées avec 2FA.
 - Dossiers, liste, upload, téléchargement avec reprise HTTP, renommage,
   déplacement et copie de fichiers ou dossiers.
+- Envois web par fragments dès 32 Mio, avec reprises bornées et adaptation aux
+  refus de taille du proxy ; voir le
+  [parcours d'envoi](docs/architecture.md#envois-depuis-le-navigateur).
 - [Tailles récursives des dossiers](docs/folder-sizes.md), calculées par petits
   lots en arrière-plan et conservées dans SQLite, pour le web et WebDAV.
 - [Totaux de stockage par utilisateur](docs/storage-usage.md), persistants et

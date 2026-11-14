@@ -1,3 +1,14 @@
+litecloud (0.11.0-1) UNRELEASED; urgency=medium
+
+  * Send large browser uploads as sequential WebDAV chunks from 32 MiB.
+  * Retry interrupted chunks twice and reduce chunk sizes after proxy HTTP 413.
+  * Announce application upload limits before sending file content.
+  * Display finalization progress and preserve conditional file publication.
+  * Clean staged chunks on interruption without retrying uncertain publication.
+  * Use the shared Rust installation and follow the stable channel.
+
+ -- LiteCloud local packaging <root@localhost>  Sat, 14 Nov 2026 21:32:18 +0000
+
 litecloud (0.10.0-1) unstable; urgency=medium
 
   * Add checkbox selection and select-all controls to the trash.

@@ -6,11 +6,13 @@ function UploadRow({ job }: { job: UploadJob }) {
   const labels = {
     waiting: 'En attente',
     uploading: 'Envoi en cours',
+    finalizing: 'Finalisation',
     done: 'Terminé',
     error: 'Échec',
     cancelled: 'Annulé',
   };
   let icon: IconName = 'upload';
+  if (job.status === 'finalizing') icon = 'refresh';
   if (job.status === 'done') icon = 'check';
   if (job.status === 'error' || job.status === 'cancelled') icon = 'close';
   let detail = `${labels[job.status]} · ${formatSize(job.file.size)}`;

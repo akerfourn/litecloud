@@ -99,7 +99,7 @@ function Home({
   function changed() {
     setQuotaRevision((value) => value + 1);
   }
-  const uploads = useUploads(uploaded);
+  const uploads = useUploads(user.username, uploaded);
   async function logout() {
     try {
       uploads.cancel();

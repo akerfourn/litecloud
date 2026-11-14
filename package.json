@@ -37,7 +37,7 @@
     "user:password": "node scripts/cargo.mjs run --locked -p litecloud-server -- users password"
   },
   "type": "module",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "volta": {
     "node": "24.15.0",
     "npm": "11.12.1"

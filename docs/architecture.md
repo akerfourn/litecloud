@@ -96,6 +96,40 @@ Au redémarrage, les fichiers temporaires non publiés sont nettoyés. Les
 fragments WebDAV restent disponibles jusqu'à expiration ; les collections
 expirées sont nettoyées lors de l'ouverture d'un nouvel envoi.
 
+## Envois depuis le navigateur
+
+Le web garde une file séquentielle : un fichier et une requête d'envoi à la
+fois. Les fichiers de moins de 32 Mio utilisent un PUT direct. À partir de 32
+Mio, le navigateur utilise les envois découpés WebDAV existants, avec des
+fragments de 8 Mio obtenus par `File.slice`, sans charger le fichier complet en
+mémoire. La session web et les protections d'origine restent nécessaires.
+
+`GET /api/v1/upload-limits`, réservé à une session navigateur, annonce la limite
+du fichier complet et le nombre maximal de fragments. Le web vérifie la taille
+avant le premier envoi. La limite totale reste celle de
+`LITECLOUD_MAX_UPLOAD_BYTES`, indépendamment du découpage.
+
+nginx ne fournit pas automatiquement sa limite de requête au navigateur. Si le
+proxy refuse un envoi direct avec HTTP 413, le web essaie les fragments. Si un
+fragment est refusé avec 413, sa taille est divisée par deux, jusqu'à un minimum
+de 256 Kio, en respectant les 10 000 fragments maximum du serveur. Les erreurs
+réseau temporaires relancent uniquement le fragment courant, au plus deux fois,
+après une puis deux secondes. Une erreur de droit, de quota ou de conflit n'est
+pas relancée. Aucun polling de progression n'est ajouté.
+
+Après les fragments, le panneau affiche la finalisation pendant l'assemblage. La
+publication conserve `If-None-Match: *` : un fichier apparu entre-temps ne doit
+pas être écrasé. Cette publication n'est jamais relancée automatiquement si sa
+réponse est perdue ; vérifier le dossier avant un nouvel envoi. Une annulation
+pendant cette phase peut arriver après la publication du fichier.
+
+Les fragments et le temporaire assemblé coexistent pendant la finalisation, soit
+environ deux fois la taille du nouveau fichier, comptées dans le quota. En cas
+d'échec ou d'annulation, le navigateur tente de supprimer les fragments avec un
+délai de cinq secondes. Si le serveur reste inaccessible, leur nettoyage
+ultérieur suit l'expiration WebDAV existante. La reprise n'est pas persistée
+après fermeture ou rechargement de la page.
+
 ## Authentification et isolation
 
 - Comptes créés depuis une commande locale ou une invitation émise par un

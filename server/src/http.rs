@@ -63,6 +63,7 @@ pub fn app(state: AppState) -> Router {
         .route("/v1/auth/approve", post(auth::approve_flow))
         .route("/v1/auth/flow-info", post(auth::flow_info))
         .route("/v1/files", get(native::list))
+        .route("/v1/upload-limits", get(native::upload_limits))
         .route("/v1/preview-settings", get(crate::preview_settings::get))
         .route(
             "/v1/admin/preview-settings",

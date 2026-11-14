@@ -19,6 +19,24 @@ pub struct FileQuery {
     #[serde(default)]
     pub path: String,
 }
+
+#[derive(Serialize)]
+pub struct UploadLimits {
+    max_file_bytes: u64,
+    max_chunks: usize,
+}
+
+pub async fn upload_limits(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<UploadLimits>> {
+    browser_identity(&state, &headers, false).await?;
+    Ok(Json(UploadLimits {
+        max_file_bytes: state.config.max_upload_bytes,
+        max_chunks: crate::chunks::MAX_CHUNKS,
+    }))
+}
+
 #[derive(Deserialize)]
 pub struct FileInput {
     path: String,

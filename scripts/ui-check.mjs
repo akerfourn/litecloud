@@ -188,6 +188,8 @@ entries.find((entry) => entry.path === 'Petits projets').size = 2048;
 entries.find((entry) => entry.path === 'Petits projets').size_status = 'stale';
 const transfers = [];
 const uploads = [];
+const chunkUploads = new Map();
+const chunkRequests = [];
 let loggedIn = true;
 let mfaEnabled = false;
 const assetRequests = [];
@@ -461,6 +463,78 @@ const server = createServer(async (request, response) => {
     accountLinks.delete(input.token);
     response.writeHead(204);
     response.end();
+    return;
+  }
+  if (url.pathname === '/api/v1/upload-limits') {
+    json({ max_file_bytes: 1073741824, max_chunks: 10000 });
+    return;
+  }
+  const chunkPath = /^\/remote\.php\/dav\/uploads\/camille\/([^/]+)(?:\/([^/]+))?$/.exec(
+    url.pathname,
+  );
+  if (chunkPath !== null) {
+    const [, id, part] = chunkPath;
+    assert.equal(request.headers['x-litecloud-request'], '1');
+    chunkRequests.push({
+      method: request.method,
+      part,
+      size: Number(request.headers['content-length'] ?? 0),
+    });
+    if (request.method === 'MKCOL') {
+      chunkUploads.set(id, {
+        destination: request.headers.destination,
+        total: Number(request.headers['oc-total-length']),
+        parts: new Map(),
+        interrupted: false,
+      });
+      response.writeHead(201).end();
+      return;
+    }
+    const upload = chunkUploads.get(id);
+    if (request.method === 'DELETE') {
+      chunkUploads.delete(id);
+      response.writeHead(204).end();
+      return;
+    }
+    assert(upload !== undefined);
+    if (request.method === 'PUT') {
+      if (Number(request.headers['content-length']) > 2 * 1024 * 1024) {
+        request.resume();
+        json({ error: 'Synthetic nginx body limit' }, 413);
+        return;
+      }
+      let size = 0;
+      for await (const chunk of request) size += chunk.length;
+      upload.parts.set(part, size);
+      if (part === '00002' && !upload.interrupted) {
+        upload.interrupted = true;
+        json({ error: 'Synthetic temporary unavailability' }, 503);
+        return;
+      }
+      response.writeHead(201).end();
+      return;
+    }
+    assert.equal(request.method, 'MOVE');
+    assert.equal(request.headers['if-none-match'], '*');
+    assert.equal(request.headers.overwrite, 'F');
+    assert.equal(
+      [...upload.parts.values()].reduce((sum, size) => sum + size, 0),
+      upload.total,
+    );
+    const path = decodeURIComponent(upload.destination.split('/files/camille/')[1]);
+    setTimeout(() => {
+      entries.push({
+        id: 2100,
+        name: path.split('/').at(-1),
+        path,
+        size: upload.total,
+        is_directory: false,
+        modified,
+        etag: 'chunk-fixture',
+      });
+      chunkUploads.delete(id);
+      response.writeHead(201).end();
+    }, 800);
     return;
   }
   if (url.pathname === '/api/v1/server') {
@@ -2848,6 +2922,32 @@ try {
     `(() => { const form = document.querySelector('.mfa-login form'); form.querySelector('[name=code]').value = '123456'; form.requestSubmit(); })()`,
   );
   await ready("document.querySelector('.workspace') !== null");
+  await ready("document.querySelector('.files-panel') !== null");
+  await evaluate(`(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([new Uint8Array(32 * 1024 * 1024)], 'Gros fichier.bin'));
+    document.querySelector('.files-panel').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  })()`);
+  await ready("document.querySelector('.upload-panel li[data-status=finalizing]') !== null");
+  assert.equal(
+    await evaluate("document.querySelector('.upload-panel').textContent.includes('Assemblage')"),
+    true,
+  );
+  assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
+  await screenshot('upload-chunked-mobile.png');
+  await ready("document.querySelector('.upload-panel li[data-status=done]') !== null");
+  assert.equal(chunkUploads.size, 0);
+  assert.deepEqual(
+    chunkRequests
+      .filter((request) => request.method === 'PUT' && request.part === '00001')
+      .map((request) => request.size),
+    [8 * 1024 * 1024, 4 * 1024 * 1024, 2 * 1024 * 1024],
+  );
+  assert.equal(
+    chunkRequests.filter((request) => request.method === 'PUT' && request.part === '00002').length,
+    2,
+  );
+  assert.equal(chunkRequests.filter((request) => request.method === 'MOVE').length, 1);
   assert.deepEqual(exceptions, [], 'No unhandled JavaScript exception during UI checks');
   console.log(`UI checks passed. Fictional-data screenshots: ${output}`);
 } catch (error) {

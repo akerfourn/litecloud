@@ -22,6 +22,8 @@ use crate::{
     state::AppState,
 };
 
+pub(crate) const MAX_CHUNKS: usize = 10_000;
+
 #[derive(Serialize, Deserialize)]
 struct UploadMetadata {
     destination: String,
@@ -189,7 +191,7 @@ fn numeric_part(part: &str) -> Option<u32> {
     }
     part.parse::<u32>()
         .ok()
-        .filter(|number| (1..=10000).contains(number))
+        .filter(|number| (1..=MAX_CHUNKS as u32).contains(number))
 }
 
 async fn put(
@@ -293,7 +295,7 @@ async fn assemble(
             }
             let number = numeric_part(&name)
                 .ok_or_else(|| AppError::bad_request("Numéro de fragment invalide."))?;
-            if names.len() >= 10000 {
+            if names.len() >= MAX_CHUNKS {
                 return Err(AppError::bad_request("Trop de fragments."));
             }
             total = total
@@ -452,7 +454,7 @@ async fn list(state: &AppState, user: &User, id: String, headers: &HeaderMap) ->
             if numeric_part(&name).is_some() {
                 result.push((name.clone(), directory.metadata(name)?.len()));
             }
-            if result.len() > 10000 {
+            if result.len() > MAX_CHUNKS {
                 return Err(AppError::bad_request("Trop de fragments."));
             }
         }

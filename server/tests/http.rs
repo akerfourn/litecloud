@@ -85,6 +85,8 @@ mod media;
 mod mfa;
 #[path = "http/shares.rs"]
 mod shares;
+#[path = "http/uploads.rs"]
+mod uploads;
 struct Fixture {
     state: AppState,
     router: Router,
