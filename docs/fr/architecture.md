@@ -4,10 +4,11 @@
 
 ## Objectif
 
-Un cloud personnel pour une dizaine de comptes sur un serveur ancien avec 1 Go
-de RAM. Un processus Rust, un fichier SQLite et des fichiers ordinaires sur
-disque. Le schéma SQL est propre à LiteCloud ; seules les API sont adaptées à
-Nextcloud.
+LiteCloud vise le stockage personnel pour une dizaine de comptes sur un petit
+serveur Linux doté de 1 Gio de RAM. Il s’appuie sur un processus Rust, une base
+SQLite et des fichiers ordinaires sur disque. L’interface web et les clients
+Nextcloud passent par des API différentes qui utilisent les mêmes opérations sur
+les fichiers et les mêmes règles d’accès aux comptes.
 
 ## Organisation
 
@@ -18,15 +19,14 @@ Client Nextcloud ── WebDAV/OCS ────┘      ├── cap-std : cont
                                         └── SQLite : comptes et métadonnées
 ```
 
-`auth` gère sessions et appareils ; `files` porte les mêmes opérations pour le
-web et WebDAV ; `storage` encapsule les accès aux répertoires. Les adaptateurs
-HTTP n'utilisent jamais un identifiant utilisateur fourni par le client comme
-autorité.
+`auth` gère les sessions et les appareils. `files` rassemble les opérations
+communes au web et à WebDAV. `storage` limite l’accès aux répertoires.
+L’identité authentifiée détermine le compte accessible, même lorsque l’adresse
+de la requête contient un nom de compte.
 
-L'interface est statique. Le navigateur trie, filtre et prépare les envois ; une
-file séquentielle limite les pointes de charge. Aucun polling continu, rendu
-Node, préchargement récursif, cache Redis ou génération serveur de miniatures.
-Les tailles, quotas, chemins et droits sont toujours vérifiés côté serveur.
+L’interface est statique. Le navigateur trie, filtre et prépare les envois un à
+un pour limiter les pointes de charge. Le serveur vérifie les tailles, les
+quotas, les chemins et les droits d’accès.
 
 Le web affiche les entrées par lots de 100, avec recherche, tri et catégories
 calculés sur le dossier courant dans le navigateur. Les vues liste/grille et le
@@ -34,14 +34,13 @@ thème ainsi que la langue choisie avant connexion sont enregistrés dans
 `localStorage`. SQLite conserve la langue de l’instance et celle des comptes.
 Les polices système, icônes et illustrations SVG sont locales.
 
-Un aperçu ne télécharge que le fichier sélectionné. Les textes UTF-8 sont
-affichés comme du texte, y compris HTML, SVG et Markdown, sans injection de
-HTML. Les images raster et textes ont des limites réelles de téléchargement ;
-les ETag sont vérifiés, une fermeture annule les requêtes et les URL de blobs
-sont libérées. PDF.js lit les PDF par portions, sans gestionnaire de scripts PDF
-ni liens externes actifs. Les médias attendent une action explicite avant
-lecture. Voir les [lecteurs et seuils](previews.md). Le quota est demandé après
-un court délai, puis après les mutations, sans polling continu.
+Un aperçu charge uniquement le fichier sélectionné. Le navigateur affiche les
+sources HTML, SVG et Markdown comme du texte UTF-8. Les images et les textes
+sont soumis à des limites de taille. Les ETag garantissent que la lecture porte
+sur la version demandée. La fermeture annule les requêtes et libère les URL des
+données chargées. PDF.js lit les documents par portions. Les scripts PDF et les
+liens externes y sont désactivés. Les médias se chargent après un clic sur
+**Lire**. Voir les [lecteurs et seuils](previews.md).
 
 ## Persistance
 
@@ -66,13 +65,12 @@ SQLite est embarqué, avec migrations versionnées, clés étrangères, WAL,
 utilisée hors de la boucle HTTP. Les lectures de métadonnées inchangées ne
 réécrivent pas l'index.
 
-Les lectures de métadonnées partagent le verrou des mutations, de l'inventaire
-sur disque jusqu'à l'enregistrement en base. Les propriétés d'un dossier DAV et
-de ses enfants proviennent du même instantané. Le verrou reste détenu par le
-travail bloquant si la requête est annulée, ce qui évite de réinsérer des
-métadonnées périmées après un déplacement. Il est libéré avant de transmettre le
-contenu d'un téléchargement. Cette sérialisation courte privilégie la cohérence
-pour le petit nombre de comptes visé.
+La lecture des métadonnées et la modification des fichiers utilisent le même
+verrou, de l’inventaire sur disque à l’enregistrement dans SQLite. Les
+propriétés WebDAV d’un dossier et de son contenu correspondent au même instant.
+En cas d’annulation de la requête, le traitement en cours conserve le verrou.
+Cela évite de réintroduire des métadonnées périmées après un déplacement. Le
+serveur libère le verrou avant d’envoyer un téléchargement.
 
 Les écritures sont d'abord reçues dans un fichier temporaire, avec vérification
 du nombre d'octets, synchronisation disque, puis renommage sur le même système
@@ -101,11 +99,11 @@ expirées sont nettoyées lors de l'ouverture d'un nouvel envoi.
 
 ## Envois depuis le navigateur
 
-Le web garde une file séquentielle : un fichier et une requête d'envoi à la
-fois. Les fichiers de moins de 32 Mio utilisent un PUT direct. À partir de 32
-Mio, le navigateur utilise les envois découpés WebDAV existants, avec des
-fragments de 8 Mio obtenus par `File.slice`, sans charger le fichier complet en
-mémoire. La session web et les protections d'origine restent nécessaires.
+Le navigateur envoie un fichier à la fois, avec une seule requête d’envoi
+active. Pour un fichier de moins de 32 Mio, il utilise un PUT direct. À partir
+de 32 Mio, il découpe le fichier en fragments de 8 Mio avec `File.slice` et les
+envoie via WebDAV, sans charger le fichier entier en mémoire. Les deux méthodes
+utilisent la session web et contrôlent l’origine des requêtes.
 
 `GET /api/v1/upload-limits`, réservé à une session navigateur, annonce la limite
 du fichier complet et le nombre maximal de fragments. Le web vérifie la taille
@@ -116,15 +114,15 @@ nginx ne fournit pas automatiquement sa limite de requête au navigateur. Si le
 proxy refuse un envoi direct avec HTTP 413, le web essaie les fragments. Si un
 fragment est refusé avec 413, sa taille est divisée par deux, jusqu'à un minimum
 de 256 Kio, en respectant les 10 000 fragments maximum du serveur. Les erreurs
-réseau temporaires relancent uniquement le fragment courant, au plus deux fois,
-après une puis deux secondes. Une erreur de droit, de quota ou de conflit n'est
-pas relancée. Aucun polling de progression n'est ajouté.
+réseau temporaires déclenchent au plus deux nouvelles tentatives pour le
+fragment en cours, après une puis deux secondes. Un refus d’accès, un
+dépassement de quota ou un conflit arrête l’envoi.
 
-Après les fragments, le panneau affiche la finalisation pendant l'assemblage. La
-publication conserve `If-None-Match: *` : un fichier apparu entre-temps ne doit
-pas être écrasé. Cette publication n'est jamais relancée automatiquement si sa
-réponse est perdue ; vérifier le dossier avant un nouvel envoi. Une annulation
-pendant cette phase peut arriver après la publication du fichier.
+Après l’envoi des fragments, le panneau indique que le serveur assemble le
+fichier. L’en-tête `If-None-Match: *` protège un fichier qui serait apparu
+entre-temps au même emplacement. Si la réponse finale se perd ou si vous annulez
+pendant l’assemblage, vérifiez le dossier avant de relancer l’envoi. Le fichier
+peut déjà y figurer.
 
 Les fragments et le temporaire assemblé coexistent pendant la finalisation, soit
 environ deux fois la taille du nouveau fichier, comptées dans le quota. En cas
@@ -263,7 +261,7 @@ dans ce journal, protégé du compte de service. Un retour remet les fichiers
 actuels dans Nextcloud arrêté et garde LiteCloud bloqué pour éviter de servir
 des dossiers vides.
 
-## Dépendances ajoutées
+## Choix des dépendances
 
 - `rusqlite` avec SQLite embarqué : pas d'installation ou de daemon de base
   séparé.
@@ -288,8 +286,8 @@ des dossiers vides.
 - `qrcode` côté web : QR code dessiné localement sur canvas ; dépendance chargée
   uniquement pendant la configuration du second facteur.
 - `roxmltree` : analyse XML bornée pour WebDAV, avec DTD désactivées.
-- `url`, `percent-encoding`, `base64`, `httpdate`, `mime_guess` : traitement
-  explicite des formats nécessaires aux protocoles, sans parseur HTTP bricolé.
+- `url`, `percent-encoding`, `base64`, `httpdate`, `mime_guess` et `time`
+  traitent les formats utilisés par les protocoles.
 - `clap` et `rpassword` : administration locale et saisie masquée des mots de
   passe.
 

@@ -2,133 +2,108 @@
 
 [English](../backups.md)
 
-Les commandes travaillent hors ligne, sans service supplémentaire. Une
-sauvegarde complète conserve les fichiers ordinaires et la base SQLite ; un
-export de comptes seul ne la remplace pas.
+Une sauvegarde complète, faite à l’arrêt, contient les fichiers, la base SQLite
+et la clé privée. Un export des identités ne contient que les métadonnées des
+comptes. Il sert à reconstruire l’index si vous avez encore les fichiers.
 
 ## Créer et vérifier une sauvegarde
 
-Arrêter LiteCloud, puis utiliser le même répertoire de données et le même
-utilisateur système que le service. Le verrou exclusif refuse la sauvegarde si
-une instance utilise encore ce stockage. Les exemples utilisent le binaire
-compilé ; en développement, le préfixe équivalent est
+Arrêtez LiteCloud, puis utilisez le dossier de données et le compte système du
+service. Le verrou exclusif empêche la sauvegarde si le dossier de données est
+encore utilisé. Le binaire lit `LITECLOUD_DATA_DIR` ou utilise `data/` dans le
+dossier courant. Depuis le dépôt, préfixez les commandes par
 `npm run cargo -- run --locked -p litecloud-server --`.
 
 ```sh
-litecloud-server backup create /sauvegardes/instance-2026-11-04
-litecloud-server backup verify /sauvegardes/instance-2026-11-04
+litecloud-server backup create /sauvegardes/copie-litecloud
+litecloud-server backup verify /sauvegardes/copie-litecloud
 ```
 
-`backup create` lit `LITECLOUD_DATA_DIR`, ou `data/` depuis le répertoire
-courant. Le parent `/sauvegardes` doit déjà exister et être accessible. La
-destination doit être nouvelle et extérieure au stockage source. Aucun dossier
-existant n'est écrasé. Le serveur peut redémarrer après la création ; vérifier
-la copie ne nécessite pas d'ouvrir l'instance.
+Choisissez une destination qui n’existe pas encore, en dehors du dossier source.
+Le dossier parent doit exister et être accessible en écriture au compte du
+service. Vous pouvez redémarrer après la création. La vérification lit la copie
+indépendamment de l’instance.
 
-Sous Linux, avec le paquet Debian et un dossier de sauvegardes déjà réservé au
-compte `litecloud` :
+Avec le paquet Debian, `litecloud-admin` reprend la configuration et le compte
+du service.
 
 ```sh
 sudo systemctl stop litecloud
-sudo litecloud-admin backup create /sauvegardes/instance-2026-11-04
+sudo litecloud-admin backup create /sauvegardes/copie-litecloud
 sudo systemctl start litecloud
-sudo litecloud-admin backup verify /sauvegardes/instance-2026-11-04
+sudo litecloud-admin backup verify /sauvegardes/copie-litecloud
 ```
 
-Contrôler le succès de chaque commande avant de poursuivre. Aucune planification
-ni politique de rétention n'est installée automatiquement. Conserver une copie
-indépendante du serveur.
+Vérifiez le résultat de chaque étape. La fréquence et la durée de conservation
+des sauvegardes sont à votre charge. Gardez une copie vérifiée sur un support
+indépendant du serveur.
 
 ## Contenu et garanties
 
 ```text
-instance-2026-11-04/
+copie-litecloud/
   snapshot.json       version, compteurs et empreinte du manifeste
   manifest.sqlite3    chemins, tailles, dates et empreintes SHA-256
-  data/               copie complète du stockage LiteCloud
+  data/               copie complète des données LiteCloud
 ```
 
-La copie contient SQLite, ses éventuels fichiers WAL/SHM, les fichiers des
-comptes, la corbeille et les fragments d'envois. Seul `.instance.lock` à la
-racine est exclu. Aucune migration SQL, réindexation ou suppression de
-temporaires n'est déclenchée dans la source par cette commande.
+La copie contient SQLite et ses éventuels fichiers WAL/SHM, la clé `.mfa-key`,
+les fichiers des comptes, la corbeille et les fragments d’envoi. Le verrou
+`.instance.lock` à la racine est exclu. La création laisse la base source et les
+fichiers temporaires en place.
 
-Les fichiers sont copiés et hachés avec un tampon de 64 Kio. L'inventaire
-utilise SQLite avec un cache de 1 Mio ; l'arbre complet et les contenus ne sont
-pas chargés en RAM. Le format accepte au maximum deux millions d'objets, 40
-niveaux, des chemins de 2048 octets et un manifeste de 512 Mio. Les liens,
-fichiers spéciaux et noms non portables sont refusés. Les dates des fichiers
-sont conservées à la précision permise par le système de fichiers cible.
+LiteCloud copie et calcule les empreintes par blocs de 64 Kio. Le manifeste
+utilise un cache SQLite de 1 Mio. Une sauvegarde peut contenir au maximum deux
+millions d’objets sur 40 niveaux, avec des chemins de 2 048 octets et un
+manifeste de 512 Mio. Les liens, fichiers spéciaux et noms non portables sont
+refusés. La précision des dates dépend du système de fichiers de destination.
 
-Le marqueur `snapshot.json` est écrit en dernier. Un échec nettoie la
-destination réservée à cette opération. Une interruption brutale du processus
-peut toutefois laisser une copie incomplète : `backup verify` doit réussir avant
-qu'elle soit considérée comme une sauvegarde valide.
+LiteCloud écrit `snapshot.json` à la fin. Une erreur ordinaire entraîne le
+nettoyage de la destination créée. Un arrêt brutal peut laisser une copie
+incomplète. `backup verify` lit les fichiers et compare les entrées, les types,
+les tailles et les empreintes au manifeste. Les empreintes détectent une
+corruption. Une personne capable de réécrire toute la sauvegarde pourrait aussi
+recalculer les empreintes.
 
-`backup verify` relit tous les contenus et contrôle les empreintes, les tailles,
-les types et la présence exacte des objets du manifeste. Il ne modifie pas la
-sauvegarde. Les empreintes détectent la corruption ; elles n'authentifient pas
-une sauvegarde dont un attaquant peut réécrire tous les fichiers.
-
-La sauvegarde est **en clair**, sans compression. Elle contient des données
-personnelles et des vérificateurs de mots de passe. Les nouvelles destinations
-sont privées sous Unix (`0700`, fichiers `0600`) ; sous Windows, elles héritent
-des ACL du parent. Protéger le support et utiliser un chiffrement indépendant si
-nécessaire. Ne pas publier ce dossier dans le frontend.
+La sauvegarde est en clair et sans compression. Protégez le support et
+chiffrez-le à part si nécessaire. Sous Unix, LiteCloud crée les dossiers en mode
+0700 et les fichiers en mode 0600. Sous Windows, ils héritent des droits du
+dossier parent. Conservez les copies hors du dossier web.
 
 ## Restaurer
 
-La restauration exige une nouvelle destination. Son répertoire parent doit
-exister ; une instance ou un dossier existant n'est jamais remplacé.
+Choisissez une destination inexistante dont le dossier parent existe.
 
 ```sh
-litecloud-server backup restore /sauvegardes/instance-2026-11-04 /donnees/litecloud-restaure
+litecloud-server backup restore /sauvegardes/copie-litecloud /donnees/litecloud-restaure
 ```
 
-Toute la sauvegarde est vérifiée avant la création de la destination. Les
-contenus sont contrôlés à nouveau pendant la copie, puis la base restaurée passe
-un contrôle d'intégrité et de références. Une base d'une version de schéma non
-prise en charge est refusée. Un échec retire la nouvelle destination ; la source
-reste inchangée.
+LiteCloud vérifie la sauvegarde avant de créer la destination, contrôle à
+nouveau les fichiers pendant la copie, puis vérifie l’intégrité, les références
+et le schéma de la base restaurée. En cas d’erreur ordinaire, il retire la
+nouvelle destination.
 
-Les comptes, leurs mots de passe LiteCloud, quotas et identifiants de fichiers
-sont conservés. Les anciennes sessions, jetons d'appareils et demandes de
-connexion sont **révoqués automatiquement** dans la copie restaurée. Il faut se
-reconnecter et autoriser à nouveau les clients Nextcloud.
+La restauration conserve les fichiers, identifiants, quotas, mots de passe,
+rôles, seconds facteurs configurés et codes de secours encore valides. Elle
+vérifie la clé des secrets chiffrés et révoque les sessions, appareils, demandes
+de connexion et configurations 2FA en attente, ainsi que les liens d’invitation,
+de récupération et de partage public et leurs accès temporaires.
+Reconnectez-vous, autorisez à nouveau les appareils et recréez les liens
+nécessaires. Gardez SQLite et `.mfa-key` ensemble, même sans TOTP.
+[Secrets et sauvegardes](administration.md#secrets-et-sauvegardes).
 
-À partir de 0.9.0, les invitations et liens de récupération de compte en attente
-sont également révoqués dans la copie restaurée. Les liens transmis avant la
-restauration doivent être régénérés ; les comptes déjà créés restent conservés.
-
-Depuis 0.10.0, la restauration révoque également les partages publics et leurs
-accès temporaires, afin de ne pas réactiver d'anciens liens. Les fichiers
-partagés restent conservés. La clé `.mfa-key` est aussi nécessaire pour vérifier
-les jetons chiffrés, même si aucun compte n'utilise le 2FA.
-
-Depuis 0.6.0, la sauvegarde inclut aussi la clé privée `.mfa-key`, les rôles et
-les secrets TOTP chiffrés. La restauration vérifie que la clé peut déchiffrer
-les seconds facteurs actifs, puis supprime les connexions et configurations 2FA
-en attente. Les codes de secours non utilisés restent valides. Une copie
-manuelle de SQLite doit impérativement conserver la clé correspondante ; voir
-l'[administration et le 2FA](administration.md#secrets-et-sauvegardes).
-
-Avant le redémarrage, sélectionner explicitement le nouveau stockage avec
-`LITECLOUD_DATA_DIR`. Sous Linux, exécuter la restauration avec le compte du
-service pour conserver le bon propriétaire, puis adapter la configuration
-systemd. Garder l'ancien stockage séparément pendant la vérification.
-
-Si la restauration consiste en une copie manuelle ancienne, utiliser encore
-`users revoke-all` avant de redémarrer. La révocation automatique ne s'applique
-qu'à `backup restore`.
+Sous Linux, restaurez avec le compte du service. Renseignez le nouveau dossier
+dans `LITECLOUD_DATA_DIR` avant le démarrage et gardez l’ancienne copie à part
+le temps des vérifications. Si vous remettez en place une copie à la main,
+exécutez `users revoke-all` à l’arrêt avant un redémarrage. `backup restore`
+effectue cette révocation automatiquement.
 
 ## Rapports pour les scripts
 
-Chaque commande accepte `--json`. Le binaire écrit un objet JSON sur une ligne :
-`files`, `directories`, `bytes` et `revoked_accesses`. Les compteurs décrivent
-le contenu de la sauvegarde, avant révocation des accès restaurés. Le code de
-sortie est non nul en cas d'échec. Utiliser directement le binaire pour analyser
-sa sortie, sans les messages supplémentaires de npm/Cargo.
+Avec `--json`, les commandes écrivent une ligne JSON avec les champs `files`,
+`directories`, `bytes` et `revoked_accesses`. Les compteurs décrivent la copie
+avant révocation. Un échec produit un code de sortie non nul. Utilisez
+directement le binaire pour lire sa sortie depuis un script.
 
-La
-[reconstruction depuis les fichiers](architecture.md#sauvegarde-et-reconstruction)
-reste possible lorsque seule une partie du stockage est récupérable.
+Si vous n’avez que les fichiers et un export des identités, suivez la
+[reconstruction depuis les fichiers](architecture.md#sauvegarde-et-reconstruction).

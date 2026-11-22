@@ -2,128 +2,106 @@
 
 [English](../nextcloud-compatibility.md)
 
-## Périmètre actuel
+LiteCloud prend en charge les API Nextcloud nécessaires aux opérations courantes
+sur les fichiers. L’interface web utilise l’API LiteCloud. Elle partage avec
+WebDAV les opérations sur disque et les contrôles d’accès. Les tests HTTP locaux
+couvrent le protocole. Il reste à valider les parcours complets avec les
+applications de bureau et mobiles.
 
-Le but est d'utiliser les applications Nextcloud pour les opérations courantes
-de fichiers. Le web utilise une API native ; les deux adaptateurs appellent le
-même service de fichiers et appliquent la même isolation des utilisateurs.
+## Opérations prises en charge
 
-Les contrats sont vérifiés par des scénarios HTTP locaux sans réseau externe.
-**Aucune version d'application Nextcloud réelle n'est encore certifiée.** Les
-premiers essais doivent couvrir le desktop et le mobile utilisés sur le serveur
-cible.
+| Interface     | Prise en charge                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `/status.php` | Découverte, état du serveur installé et nom LiteCloud                                      |
+| OCS v1/v2     | Fonctionnalités, compte connecté et révocation du jeton courant                            |
+| Login Flow v2 | Connexion et autorisation dans le navigateur, jeton remis une seule fois                   |
+| Basic Auth    | Mot de passe d’application révocable                                                       |
+| WebDAV        | `/remote.php/dav/files/{user}/` et `/remote.php/webdav`                                    |
+| Lecture       | `OPTIONS`, `PROPFIND` de profondeur 0 ou 1, `GET`, `HEAD`, Range simple                    |
+| Écriture      | `PUT`, `MKCOL`, `MOVE`, `COPY` et `DELETE` vers la corbeille LiteCloud                     |
+| Conditions    | `If-Match`, `If-None-Match`, `Overwrite`, `Destination` sur la même origine                |
+| Métadonnées   | Identifiants stables, droits, dates, type, taille et quota                                 |
+| Gros fichiers | Envois découpés v2, liste, reprise, suppression et assemblage des fragments                |
+| Partage OCS   | Création, liste, modification et révocation des liens publics de fichiers en lecture seule |
 
-## Fonctions implémentées
+Les champs Nextcloud annoncent un **profil de compatibilité 32.0**. Le serveur
+conserve le nom LiteCloud et donne sa propre version via `/api/v1/server`. Les
+capacités indiquent les opérations disponibles, dont le
+[partage public via OCS](public-shares.md#api).
 
-| Surface       | Fonctionnement                                                           |
-| ------------- | ------------------------------------------------------------------------ |
-| `/status.php` | Découverte, serveur installé et identité LiteCloud                       |
-| OCS v1/v2     | Capacités, utilisateur connecté, suppression du jeton courant            |
-| Login Flow v2 | Initialisation, connexion navigateur, approbation, polling unique        |
-| Basic Auth    | Jeton d'application personnel, révocable ; pas le mot de passe principal |
-| WebDAV        | `/remote.php/dav/files/{user}/`, alias `/remote.php/webdav`              |
-| Lecture       | `OPTIONS`, `PROPFIND Depth: 0/1`, `GET`, `HEAD`, Range simple et ETag    |
-| Écriture      | `PUT`, `MKCOL`, `MOVE`, `COPY`, `DELETE` vers la corbeille               |
-| Conditions    | `If-Match`, `If-None-Match`, `Overwrite`, `Destination` même origine     |
-| Métadonnées   | Identifiants stables, permissions, dates, type, taille, quota            |
-| Gros fichiers | Envois découpés v2, liste/reprise, suppression de fragments, assemblage  |
+## Connexion et transferts
 
-Les champs de version Nextcloud annoncent un **profil de compatibilité 32.0**,
-distinct de la version propre à LiteCloud (`/api/v1/server`). Le produit reste
-identifié comme LiteCloud. Les capacités désactivent les fonctions non prises en
-charge ; la version de profil ne signifie pas qu'un serveur Nextcloud complet
-est reproduit.
+Renseignez l’origine HTTPS publique, sans sous-chemin. La connexion et les
+destinations WebDAV utilisent cette origine. Le client reçoit son propre mot de
+passe d’application après autorisation explicite dans le navigateur. C’est ce
+mot de passe qu’il utilise en Basic Auth. La page d’autorisation lit un
+identifiant dans le fragment de l’URL, puis le retire de la barre d’adresse.
 
-L'URL publique doit être une origine HTTPS, sans sous-chemin. Les réponses du
-Login Flow et les destinations WebDAV s'y réfèrent sans faire confiance à
-l'en-tête Host ou à des en-têtes proxy fournis par le client. Une autorisation
-contient un identifiant navigateur dans le fragment de l'URL, retiré par le
-frontend après lecture ; il n'est pas envoyé comme paramètre de requête aux
-journaux HTTP.
+Le client interroge le serveur avec POST. Il envoie `token` dans un formulaire
+encodé pour URL ou, avec un corps vide, dans les paramètres de l’URL. Le second
+format sert notamment au SDK iOS. Le serveur refuse les paramètres répétés ou
+contradictoires. Le mot de passe d’application est remis une seule fois après
+l’autorisation. Évitez de journaliser les paramètres, corps ou réponses de ce
+parcours.
+[SDK Nextcloud pour iOS](https://github.com/nextcloud/NextcloudKit/blob/HEAD/Sources/NextcloudKit/NextcloudKit%2BLogin.swift).
 
-Le polling Login Flow v2 accepte un POST avec `token` dans un formulaire
-URL-encodé (Android et desktop), ou dans la query avec un corps vide, comme le
-[SDK iOS](https://github.com/nextcloud/NextcloudKit/blob/HEAD/Sources/NextcloudKit/NextcloudKit%2BLogin.swift).
-Les paramètres répétés ou contradictoires sont refusés. GET ne délivre aucun
-jeton. L'approbation explicite, l'expiration et la consommation unique sont
-identiques pour les deux formats. Ne pas journaliser les paramètres, corps ou
-réponses de ce parcours : ils contiennent des secrets de connexion.
-
-Le client Android 35.0.2 vérifie ensuite les informations OCS de l'utilisateur
-et l'existence de sa racine WebDAV par HEAD. HEAD sur une collection existante
-renvoie 200 avec ses métadonnées, sans lire ses enfants ni télécharger de
-contenu. L'authentification et l'isolation entre comptes restent obligatoires.
-Cette séquence est vérifiée dans les tests HTTP ; elle ne certifie pas une
-connexion depuis un appareil Android réel.
-
-Pour distinguer un polling absent, en attente (404), refusé ou réussi (200), le
-journal du service contient l'événement `nextcloud_login_poll` et son code HTTP.
-Il ne contient ni chemin, paramètre, jeton ni identité utilisateur :
+La version 35.0.2 du client Android demande les informations OCS du compte et
+vérifie sa racine WebDAV par HEAD. Une collection accessible renvoie 200 et ses
+métadonnées. La suite HTTP couvre cette séquence avec authentification et
+isolation entre comptes. Le journal `nextcloud_login_poll` donne le statut de la
+demande, par exemple 404 en attente ou 200 à la remise du jeton, sans
+identifiant ni secret.
 
 ```sh
 sudo journalctl -u litecloud --since '5 minutes ago' --no-pager \
   | grep nextcloud_login_poll
 ```
 
-Les fragments sont numérotés, limités à 10000 et triés avant assemblage. Le
-serveur ne les expose pas en téléchargement. `OC-Total-Length` est vérifié à
-l'assemblage, `X-OC-Mtime` permet de conserver la date du fichier. La taille
-maximale du fichier et le quota restent imposés côté serveur, même si le client
-annonce une autre taille.
+Un envoi accepte jusqu’à 10 000 fragments numérotés. Le serveur les liste pour
+la reprise et les trie à l’assemblage. Il vérifie `OC-Total-Length` et accepte
+`X-OC-Mtime` pour conserver la date du fichier. Les limites de taille et de
+quota restent appliquées. Prévoyez de la place pour les fragments et le fichier
+assemblé.
 
-## Limites assumées
+## Limites
 
-- Pas de Login Flow v1, LDAP/OIDC, CalDAV, CardDAV, apps, Talk ou fédération.
-- Les [partages publics de fichiers](public-shares.md#api) sont disponibles via
-  OCS. Les miniatures serveur, favoris, versions et corbeille via les API
-  Nextcloud correspondantes restent hors périmètre. La corbeille LiteCloud reste
-  utilisable sur le web, y compris pour les suppressions faites en WebDAV.
-- `PROPPATCH` renvoie un multistatus de refus : les propriétés sont protégées.
-  Les propriétés inconnues dans `PROPFIND` obtiennent leur propre `404`.
-- Pas de `LOCK`, `UNLOCK`, `REPORT`, `Depth: infinity` ni Range multipart.
-- Limites explicites : 2000 entrées par réponse de dossier, 4 Mio de XML, 32
-  niveaux. Un dépassement est refusé ; aucune liste partielle n'est présentée
-  comme complète.
-- Les transferts découpés utilisent temporairement davantage d'espace et de
-  quota. Le moteur ne fournit pas de chiffrement compatible Nextcloud.
+- Login Flow v1, LDAP/OIDC, CalDAV, CardDAV, applications Nextcloud, Talk et
+  fédération sont hors périmètre.
+- Le WebDAV public Nextcloud, le partage de dossiers ou entre comptes, les
+  miniatures serveur, les favoris, les versions, les API de corbeille Nextcloud
+  et son chiffrement sont hors périmètre. Une suppression WebDAV envoie le
+  fichier dans la corbeille de LiteCloud, accessible sur le web.
+- Les propriétés DAV sont en lecture seule. `PROPPATCH` renvoie un refus dans
+  une réponse multistatut. `PROPFIND` renvoie un 404 par propriété inconnue.
+  `LOCK`, `UNLOCK`, `REPORT`, `Depth: infinity` et les requêtes Range à
+  plusieurs portions sont hors périmètre.
 
-## Reprise des données
+Le serveur refuse les réponses qui dépasseraient 2 000 entrées ou 4 Mio de XML.
+Un chemin peut comporter au plus 32 niveaux.
 
-SQLite utilise le schéma propre à LiteCloud. Le format des fichiers utilisateurs
-reste indépendant de la base. Le manifeste natif d'identités permet de
-reconstruire des comptes inactifs et `reindex` reconstruit les métadonnées de
-fichiers.
+## Migrer les données
 
-L'[import hors ligne](migration.md) copie les fichiers locaux choisis vers un
-stockage neuf, avec correspondance explicite des comptes et quotas. Il refuse
-les liens, les marqueurs de chiffrement et les destinations existantes. Il
-reprend les empreintes bcrypt/Argon2id Nextcloud prises en charge depuis un
-export privé `users.jsonl`, sans mot de passe en clair ni accès à la base
-Nextcloud. Les comptes restent inactifs jusqu'à vérification puis activation.
+L’[import à l’arrêt](migration.md) copie les fichiers locaux sélectionnés, les
+quotas et les empreintes de mots de passe compatibles dans un nouveau dossier
+LiteCloud. Les identifiants de fichiers, sessions, mots de passe d’application,
+partages, versions, corbeilles, stockages externes et seconds facteurs Nextcloud
+sont hors du périmètre de l’import. Autorisez les appareils de nouveau après la
+migration. Chaque serveur doit avoir l’usage exclusif de ses propres fichiers en
+écriture.
 
-Partages, versions, corbeille Nextcloud, stockages externes et MFA ne sont pas
-repris. Les identifiants de fichiers, sessions et jetons Nextcloud ne sont pas
-portables : reconnecter les clients et vérifier leur comportement sur les
-nouvelles identités. Deux serveurs actifs ne doivent pas partager les mêmes
-fichiers en écriture.
+## Essai d’ensemble attendu
 
-## Essai d'ensemble attendu
-
-Ajouter l'URL publique dans le client, se connecter dans le navigateur et
-autoriser le nouvel appareil. Vérifier liste, upload simple et découpé,
-download, renommage, déplacement, copie, suppression, interruption/reprise et
-conflit de modification. Vérifier ensuite qu'une révocation depuis le web
-empêche de nouvelles opérations.
-
-L'essai doit d'abord utiliser un compte et un dossier jetables. Ne pas connecter
-immédiatement une synchronisation bidirectionnelle à l'unique copie des données
-familiales : le client applique aussi les suppressions reçues du serveur.
+Commencez avec un compte et un dossier de synchronisation jetables. Dans les
+versions de bureau et mobiles que vous comptez utiliser, ajoutez l’URL HTTPS
+puis autorisez l’appareil dans le navigateur. Vérifiez la liste, les envois
+simples et découpés, les téléchargements, le déplacement, le renommage, la
+copie, la suppression, la reprise après interruption, les conflits et la
+révocation d’un appareil. La synchronisation propage aussi les suppressions.
+Observez son comportement avant de reconnecter un dossier déjà rempli.
 
 ## Références officielles
 
 - [Opérations WebDAV](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html)
 - [Login Flow v2](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/LoginFlow/index.html#login-flow-v2)
-- [Téléversements découpés](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/chunking.html)
+- [Envois découpés](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/chunking.html)
 - [API OCS](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/OCS/ocs-api-overview.html)
-- [Restauration Nextcloud](https://docs.nextcloud.com/server/stable/admin_manual/maintenance/restore.html)
-- [Stockage des mots de passe et jetons](https://docs.nextcloud.com/server/stable/admin_manual/installation/harden_server.html#passwords)

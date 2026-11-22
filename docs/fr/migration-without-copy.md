@@ -1,220 +1,240 @@
-# Migration sans seconde copie sur le serveur
+# Migrer sans deuxième copie sur le serveur
 
 [English](../migration-without-copy.md)
 
-`migration move` reprend les fichiers ordinaires sur le même système de fichiers
-Linux. Les répertoires `<uid>/files` sont renommés vers `users/<id>/files`, sans
-recopier leur contenu. SQLite, les identités et un journal de métadonnées sont
-créés séparément. Il faut de la place pour ces métadonnées, pas pour une
-deuxième copie des centaines de gigaoctets.
+Sous Linux, `migration move` déplace les dossiers Nextcloud `<uid>/files`
+sélectionnés vers l’arborescence LiteCloud `users/<id>/files`. Les fichiers
+restent sur le même système de fichiers local et changent de propriétaire pour
+devenir accessibles au compte système LiteCloud. Prévoyez de la place pour
+SQLite, le journal privé et le fonctionnement du service.
 
-Ce parcours exige une sauvegarde indépendante terminée et vérifiée. Pendant sa
-copie distante, ne déplacer aucun dossier et ne changer aucun droit. Prévoir une
-dernière synchronisation cohérente après arrêt des écritures, ainsi qu'une
-sauvegarde distincte de la base et de la configuration Nextcloud. Le journal de
-déplacement ne contient pas les fichiers et ne remplace pas cette sauvegarde.
+Gardez une sauvegarde indépendante et vérifiée des fichiers, de la base et de la
+configuration Nextcloud. Le journal enregistre le déplacement et les droits
+d’origine. Placez la sauvegarde sur un autre support pour pouvoir aussi
+récupérer les données en cas de panne du disque.
+[Vue d’ensemble de la migration](migration.md).
 
 ## Essayer avant la bascule
 
-Sans place pour une copie complète, essayer d'abord LiteCloud avec un petit
-stockage jetable, un compte d'essai et un domaine distinct. Configurer
-temporairement `LITECLOUD_DATA_DIR=/var/lib/litecloud/test-data` dans le fichier
-du service, puis créer le compte avec `sudo litecloud-admin users add essai`.
-Nextcloud reste actif sur ses propres fichiers ; aucun partage des contenus
-n'est configuré.
+Installez le [paquet Debian](deployment.md) et laissez Nextcloud servir ses
+propres données. Pour essayer LiteCloud, renseignez
+`LITECLOUD_DATA_DIR=/var/lib/litecloud/test-data` dans
+`/etc/litecloud/litecloud.env`. Créez un compte jetable avec
+`sudo litecloud-admin users add trial`, démarrez le service et essayez quelques
+envois et téléchargements sur une adresse distincte. Si vous testez un client de
+synchronisation, donnez-lui un dossier jetable.
 
-La destination finale `/var/lib/litecloud/data` doit rester inexistante. Après
-les essais, arrêter LiteCloud et remettre ce chemin final dans sa configuration.
-Ne pas connecter les anciens dossiers de synchronisation à l'instance d'essai.
+Après l’essai, arrêtez LiteCloud et renseignez le chemin définitif dans
+`LITECLOUD_DATA_DIR`. Laissez ce dossier inexistant. Les exemples utilisent
+`/var/lib/litecloud/data`. Si vos données sont sur un autre montage, suivez le
+[guide de configuration du stockage](deployment.md#installer-et-paramétrer),
+notamment pour autoriser systemd à écrire au bon endroit.
 
-## Préparer les entrées
+## Préparer les fichiers de migration
 
-Avec le snap, générer le mapping, les empreintes et l'inventaire automatiquement
-sans déplacer les données :
+Les exemples supposent que le snap et LiteCloud sont installés sur le même
+serveur Linux. Adaptez les chemins et gardez le même terminal pour réutiliser
+les variables. Relevez le chemin exact de la source pendant que Nextcloud
+fonctionne. Notez quels services snap sont activés au démarrage pour pouvoir
+rétablir les mêmes réglages si vous revenez à Nextcloud.
 
 ```sh
-sudo litecloud-nextcloud-prepare /root/litecloud-preparation \
-  --fallback-quota-gib 1024
+NEXTCLOUD_DATA=$(sudo nextcloud.occ config:system:get datadirectory)
+DESTINATION=/var/lib/litecloud/data
+JOURNAL=/var/lib/litecloud-migrations/cutover-01
+PREPARATION=/root/litecloud-preparation-test
+
+sudo snap services nextcloud
+sudo findmnt -o TARGET,SOURCE,FSTYPE --target "$NEXTCLOUD_DATA"
+sudo findmnt -o TARGET,SOURCE,FSTYPE --target "$(dirname "$DESTINATION")"
+sudo df -h "$(dirname "$DESTINATION")" "$(dirname "$JOURNAL")"
 ```
 
-Ce plafond de 1 Tio s'applique seulement aux comptes sans quota fini. Relire
-`report.json`, notamment les comptes sans dossier local et les données sans
-compte correspondant. La commande affiche ensuite la simulation à exécuter. Voir
-la
-[préparation automatique](migration.md#préparer-automatiquement-depuis-le-snap).
+Comparez les montages de la source et du dossier parent de la destination. Ils
+doivent permettre un renommage d’un emplacement à l’autre. Deux chemins sur un
+même disque peuvent utiliser des montages différents. Le journal doit se trouver
+dans un dossier parent privé et déjà créé, à l’écart des deux dossiers de
+données. Le paquet Debian crée `/var/lib/litecloud-migrations` pour `root`.
+Laissez les dossiers de destination et du journal inexistants. Le compte système
+LiteCloud ne doit pas pouvoir modifier le journal.
 
-Pour un autre parcours, utiliser le même `mapping.json`, les mêmes quotas et
-l'export privé `users.jsonl` que pour l'[import classique](migration.md). Tous
-les comptes sélectionnés doivent être présents dans l'export et leurs empreintes
-prises en charge. Ils seront créés inactifs. Vérifier aussi les limites de
-fichiers, les cas de chiffrement et le MFA décrits dans ce guide.
-
-Le paquet prépare deux parents distincts :
-
-- `/var/lib/litecloud`, privé pour le compte de service ;
-- `/var/lib/litecloud-migrations`, privé pour root, hors du stockage servi.
-
-Choisir un sous-dossier de journal encore inexistant, par exemple
-`/var/lib/litecloud-migrations/transition-01`. Le journal contient les chemins,
-identités physiques, propriétaires et permissions initiaux. Le serveur web ne
-doit pas pouvoir le modifier. Avec les droits habituels du snap, exécuter le
-déplacement et ses reprises avec root, en appelant directement le binaire. Le
-wrapper `litecloud-admin` abandonne ces privilèges et reste destiné à
-l'administration courante.
-
-Exemple de simulation, avec des chemins de préparation à adapter :
+Pendant que Nextcloud est en service, générez les fichiers de préparation et
+relisez l’inventaire. Pour une autre installation que le snap, préparez
+vous-même le fichier de correspondance et l’export des empreintes.
+[Fichiers de préparation et champs du rapport](migration.md#préparer-automatiquement-depuis-le-snap).
 
 ```sh
+sudo litecloud-nextcloud-prepare "$PREPARATION" --fallback-quota-gib 1024
+sudo python3 -m json.tool "$PREPARATION/report.json"
+
 sudo /usr/bin/litecloud-server migration move \
-  /var/snap/nextcloud/common/nextcloud/data \
-  /migration/mapping.json /migration/users.jsonl \
-  /var/lib/litecloud/data \
-  /var/lib/litecloud-migrations/transition-01 \
-  --uid "$(id -u litecloud)" --gid "$(id -g litecloud)" --dry-run
+  "$NEXTCLOUD_DATA" "$PREPARATION/mapping.json" "$PREPARATION/users.jsonl" \
+  "$DESTINATION" "$JOURNAL" \
+  --uid "$(id -u litecloud)" --gid "$(id -g litecloud)" --dry-run --json
 ```
 
-La simulation ne crée rien, ne renomme rien et ne change aucun propriétaire.
-Elle vérifie les comptes, quotas, formats, chemins, volumes et permissions
-prises en charge. Une source active peut changer ensuite : l'opération réelle
-effectue une préparation définitive hors ligne. Elle teste aussi le renommage
-sans remplacement, qui ne peut pas être garanti par une simulation sans
-écriture.
+Vérifiez les comptes, les quotas et les volumes. La simulation contrôle les
+chemins, le système de fichiers, les droits et les empreintes sans déplacer de
+fichiers ni changer de propriétaire. En cas d’erreur, résolvez-la avant de
+poursuivre. Le déplacement réel refait les vérifications à l’arrêt, notamment
+celle du renommage sans écrasement. Lancez le binaire directement avec `sudo`.
+`litecloud-admin` utilise le compte système LiteCloud, qui n’a pas accès aux
+exports de `root` et ne peut pas changer le propriétaire des fichiers Nextcloud.
 
-## Faire le déplacement hors ligne
+## Déplacer les dossiers à l’arrêt
 
-Après la sauvegarde et la validation du petit périmètre d'essai :
+### Geler les écritures et refaire la préparation
 
-1. Déconnecter les anciens clients. Passer Nextcloud en maintenance, puis
-   arrêter et désactiver tous les services du snap, y compris cron et Redis.
-   Éviter aussi un rafraîchissement automatique du snap pendant l'opération.
-2. Arrêter LiteCloud. Vérifier la sauvegarde finale des fichiers, de la base et
-   de la configuration Nextcloud ; laisser les deux applications arrêtées.
-3. Exécuter la commande ci-dessous. Ne pas modifier les fichiers pendant la
-   préparation ou le déplacement.
+Mettez les clients de synchronisation en pause et coupez l’accès à Nextcloud
+pendant l’opération. Arrêtez aussi les tâches externes qui peuvent écrire dans
+les dossiers de données. Empêchez une mise à jour automatique du snap pendant le
+déplacement. Selon votre version de snapd, vous pouvez suspendre temporairement
+les mises à jour de ce snap.
+[Gestion des mises à jour des snaps](https://snapcraft.io/docs/how-to-guides/manage-snaps/manage-updates/).
 
-Commandes d'arrêt du snap, à utiliser seulement au moment de la bascule :
+Activez le mode maintenance et refaites la préparation dans un **nouveau
+dossier** tant que la base est accessible. Relisez le nouveau rapport, puis
+arrêtez les services du snap et LiteCloud. Pour la sauvegarde finale, lancez
+`nextcloud.export` avant cette séquence avec l’accès des clients déjà bloqué, ou
+prenez un instantané hors ligne après l’arrêt des services. Vérifiez la
+sauvegarde avant de déplacer les fichiers.
+[Gestion des services snap](https://snapcraft.io/docs/how-to-guides/manage-snaps/control-services/).
 
 ```sh
 sudo nextcloud.occ maintenance:mode --on
+PREPARATION=/root/litecloud-preparation-final
+sudo litecloud-nextcloud-prepare "$PREPARATION" --fallback-quota-gib 1024
+sudo python3 -m json.tool "$PREPARATION/report.json"
 sudo snap stop --disable nextcloud
+sudo snap services nextcloud
 sudo systemctl stop litecloud
 ```
 
-Puis, avec la destination et le journal toujours inexistants :
+Vérifiez que tous les services Nextcloud sont inactifs et que LiteCloud est
+arrêté. Contrôlez `LITECLOUD_DATA_DIR` et l’adresse HTTPS exacte dans
+`/etc/litecloud/litecloud.env`. Vérifiez que les dossiers parents attendus
+existent. La destination et le journal doivent encore être inexistants.
+
+### Refaire une simulation, puis lancer le déplacement
+
+```sh
+sudo test ! -e "$DESTINATION" && sudo test ! -L "$DESTINATION"
+sudo test ! -e "$JOURNAL" && sudo test ! -L "$JOURNAL"
+
+sudo /usr/bin/litecloud-server migration move \
+  "$NEXTCLOUD_DATA" "$PREPARATION/mapping.json" "$PREPARATION/users.jsonl" \
+  "$DESTINATION" "$JOURNAL" \
+  --uid "$(id -u litecloud)" --gid "$(id -g litecloud)" --dry-run --json
+```
+
+Si la simulation aboutit et que les comptes et volumes correspondent à ce que
+vous voulez déplacer, lancez la même commande sans `--dry-run`.
 
 ```sh
 sudo nice -n 10 ionice -c 2 -n 7 /usr/bin/litecloud-server migration move \
-  /var/snap/nextcloud/common/nextcloud/data \
-  /migration/mapping.json /migration/users.jsonl \
-  /var/lib/litecloud/data \
-  /var/lib/litecloud-migrations/transition-01 \
-  --uid "$(id -u litecloud)" --gid "$(id -g litecloud)"
+  "$NEXTCLOUD_DATA" "$PREPARATION/mapping.json" "$PREPARATION/users.jsonl" \
+  "$DESTINATION" "$JOURNAL" \
+  --uid "$(id -u litecloud)" --gid "$(id -g litecloud)" --json
 ```
 
-L'outil prépare l'index et le journal avant le premier déplacement. Chaque
-dossier est renommé avec `RENAME_NOREPLACE`, puis ses parents sont synchronisés
-sur disque. Il refuse les destinations occupées et ne bascule jamais vers une
-copie suivie d'une suppression si le renommage échoue. Voir
-[`renameat2`](https://man7.org/linux/man-pages/man2/rename.2.html).
+Attendez le résultat `"operation": "move-complete"` avant de démarrer LiteCloud.
+L’outil prépare l’index et écrit le journal avant le premier déplacement. Il
+utilise `RENAME_NOREPLACE` et synchronise les dossiers parents sur disque. Le
+renommage est atomique pour chaque compte. Les fichiers conservent leur inode et
+leur date de modification. Ils appartiennent désormais au compte système
+LiteCloud, en mode 0600 pour les fichiers et 0700 pour les dossiers. Le journal
+conserve les propriétaires et les modes d’origine. Cette mise à jour des
+métadonnées peut prendre du temps sur un disque lent.
 
-Les contenus gardent leurs inodes et dates de modification. Les fichiers
-deviennent lisibles et modifiables par le seul compte système LiteCloud, en mode
-600 pour les fichiers et 700 pour les dossiers. Les anciens UID, GID et modes
-sont conservés dans le journal pour le retour. Ce parcours parcourt et modifie
-les métadonnées ; ce n'est donc pas instantané sur un disque mécanique. Les
-renommages sont atomiques par compte, pas pour toute la migration.
+### Vérifier LiteCloud avant de reconnecter les clients
 
-Une fois l'opération terminée :
-
-```sh
-sudo litecloud-admin users list
-sudo litecloud-admin users enable alice
-sudo systemctl start litecloud
-```
-
-Adapter les noms et vérifier les accès avant activation. L'index est déjà rempli
-: aucune commande `users import` ou `reindex` n'est nécessaire. Nextcloud reste
-arrêté et désactivé. Ne pas lui ajouter de liens ou de montages vers les
-fichiers utilisés par LiteCloud.
+Suivez les
+[étapes d’activation et de vérification des comptes](migration.md#activer-et-vérifier-les-comptes).
+L’index est déjà prêt et les comptes sont désactivés. Activez un compte après
+vérification, testez la connexion et le téléchargement de quelques fichiers,
+puis essayez un dossier de synchronisation jetable. Configurez de nouveau les
+seconds facteurs et les mots de passe d’application nécessaires dans LiteCloud.
+Gardez Nextcloud à l’arrêt pendant ces vérifications.
 
 ## Reprendre après une interruption
 
-Si un déplacement ou un changement de droits échoue, les données déjà déplacées
-sont **conservées**. Un marqueur `.migration-pending` empêche LiteCloud d'ouvrir
-un stockage partiel. Ne pas supprimer cette destination, son marqueur ou le
-journal pour « recommencer ».
-
-Avec les deux applications toujours arrêtées :
+Si un déplacement ou un changement de droits échoue, gardez les deux services
+arrêtés. Conservez la destination et le journal. Le marqueur
+`.migration-pending` empêche LiteCloud de démarrer avec des données incomplètes.
 
 ```sh
-sudo /usr/bin/litecloud-server migration resume \
-  /var/lib/litecloud-migrations/transition-01
+sudo /usr/bin/litecloud-server migration resume "$JOURNAL" --json
 ```
 
-La reprise vérifie les identités des dossiers et retrouve chaque compte à son
-ancien ou à son nouveau chemin, même si le processus s'est arrêté juste après un
-renommage. Un chemin remplacé, un volume différent, des contenus modifiés depuis
-l'inventaire ou un journal accessible à d'autres comptes arrêtent la reprise. Le
-journal ne doit être ni édité, ni déplacé.
+Utilisez le chemin d’origine du journal et attendez `move-complete` avant
+d’activer des comptes ou de démarrer LiteCloud. Le journal identifie les
+dossiers sur disque et retrouve ceux qui ont déjà été déplacés, même après un
+arrêt juste après le renommage. La reprise s’arrête si un chemin a été remplacé,
+si les données ont changé, si le montage est différent ou si le journal n’est
+plus privé. Gardez les montages et les droits d’origine pendant que vous
+cherchez la cause.
 
-Le marqueur `.litecloud-move.json` dans la racine Nextcloud identifie le journal
-responsable. Il bloque un second import de cette source pendant la transition.
-Une ancienne copie de sauvegarde n'a pas les mêmes identités physiques : ne pas
-lui appliquer le journal d'un autre stockage.
+Le marqueur `.litecloud-move.json` dans le dossier de données Nextcloud
+identifie le journal et empêche un autre import de la source pendant la
+transition. Laissez-le en place. Une sauvegarde restaurée a d’autres identités
+sur disque et demande une procédure de récupération distincte.
 
 ## Revenir à Nextcloud
 
-Le retour rend les **fichiers actuels** à Nextcloud. Il conserve les ajouts,
-modifications et suppressions effectués dans LiteCloud ; il ne rétablit pas
-l'ancien contenu. Les historiques, corbeilles, partages, mots de passe et jetons
-des deux applications restent distincts.
-
-Arrêter LiteCloud, garder Nextcloud arrêté et les clients déconnectés :
+Le retour remet les **fichiers actuels** dans l’instance Nextcloud arrêtée. Il
+tient compte des ajouts, modifications et suppressions faits dans LiteCloud.
+Gardez les deux services arrêtés et les clients déconnectés le temps de
+l’opération.
 
 ```sh
 sudo systemctl stop litecloud
-sudo /usr/bin/litecloud-server migration rollback \
-  /var/lib/litecloud-migrations/transition-01
+sudo /usr/bin/litecloud-server migration rollback "$JOURNAL" --json
 ```
 
-L'outil remet les dossiers à leur place sans écrasement. Les objets d'origine
-retrouvés par leur identité récupèrent leurs UID, GID et modes enregistrés. Les
-nouveaux fichiers utilisent le propriétaire et le groupe du dossier Nextcloud
-d'origine, en mode privé 600/700. Les corbeilles et autres données natives
-LiteCloud restent dans son stockage ; rien n'est supprimé.
+Attendez `"operation": "move-returned"` avant de redémarrer Nextcloud. L’outil
+remet le propriétaire et les droits d’origine sur les fichiers qu’il reconnaît.
+Les nouveaux fichiers et dossiers reprennent le propriétaire et le groupe du
+dossier d’origine, avec les modes 0600 et 0700. La corbeille et les métadonnées
+LiteCloud restent dans son dossier de données. Si le retour s’interrompt,
+relancez `migration rollback` avec le même journal. LiteCloud reste bloqué après
+le retour des fichiers.
 
-Après succès, LiteCloud reste bloqué par le marqueur : il ne faut pas servir ses
-dossiers désormais absents. Pour reprendre un retour interrompu, relancer la
-même commande `migration rollback`. `migration resume` refuse de repartir dans
-l'autre sens lorsqu'un retour a commencé.
+Gardez l’accès bloqué au proxy et fermez les autres accès directs à Nextcloud.
+Rétablissez les services du snap dans leur état précédent. Voici l’exemple d’une
+installation standard dont tous les services étaient activés, pour le compte
+`alice`.
 
-Garder l'accès des clients bloqué au proxy pendant la remise en service de
-Nextcloud. Réactiver ses services, réindexer les fichiers avec `files:scan`,
-contrôler les erreurs et les comptes, puis seulement rouvrir l'accès. Sa base
-n'a pas reçu les opérations LiteCloud : une réindexation peut changer les
-identifiants et entraîner une resynchronisation. Les anciens mots de passe
-Nextcloud s'appliquent ; un changement de mot de passe dans LiteCloud n'y a pas
-été répercuté. Voir le
-[guide `occ`](https://docs.nextcloud.com/server/stable/admin_manual/occ_files.html).
+```sh
+sudo snap start --enable nextcloud
+sudo nextcloud.occ maintenance:mode --off
+sudo nextcloud.occ files:scan alice
+sudo nextcloud.occ status
+```
 
-Conserver le journal et le marqueur source pour audit. Un nouvel import vers une
-nouvelle instance demande d'archiver explicitement ce marqueur après avoir
-vérifié que le retour précédent est terminé. Ne pas retirer le blocage du vieux
-stockage LiteCloud : repartir d'une destination neuve.
+Si certains services étaient désactivés, réactivez uniquement ceux que vous
+aviez notés. Lancez l’analyse pour chaque compte rendu à Nextcloud, en utilisant
+son identifiant Nextcloud d’origine. Quittez le mode maintenance avant
+l’analyse. Attendez qu’elle se termine et ouvrez quelques fichiers
+représentatifs avant de reconnecter les clients. Ceux-ci peuvent devoir
+resynchroniser leurs dossiers. Nextcloud conserve ses propres mots de passe,
+jetons et métadonnées.
+[Analyse des fichiers Nextcloud](https://docs.nextcloud.com/server/stable/admin_manual/occ_files.html#files-scan).
+
+Conservez le journal et le marqueur source. Pour une prochaine migration,
+vérifiez que le retour s’est terminé, archivez l’ancien marqueur et choisissez
+une nouvelle destination et un nouveau journal. Laissez l’ancien stockage
+LiteCloud bloqué.
 
 ## Limites et conservation du journal
 
-Ce mode est réservé à Linux et aux systèmes de fichiers locaux ext2/ext3/ext4,
-XFS, Btrfs et tmpfs. Les couches overlay et les systèmes réseau sont refusés.
-Source et destination doivent permettre un renommage sur le même montage. Les
-liens symboliques, liens physiques et modes spéciaux sont refusés, ainsi que les
-fichiers chiffrés détectés et les limites décrites dans l'import classique. Les
-capacités de fichiers (`security.capability`) sont également refusées : il
-s'agit de données utilisateur ordinaires.
+Le déplacement prend en charge ext2/ext3/ext4, XFS, Btrfs et tmpfs sous Linux.
+La source et la destination doivent permettre des renommages sur le même montage
+local. Les systèmes de fichiers réseau et overlay, les liens symboliques et
+physiques, les modes spéciaux, les capacités de fichiers (`security.capability`)
+et le chiffrement Nextcloud détecté sont refusés.
+[Limites d’import des fichiers](migration.md#limites-et-chiffrement).
 
-Le journal externe n'est pas inclus dans `backup create` du stockage natif. Le
-conserver séparément, privé, avec la version du binaire utilisée. Il reste
-nécessaire pour les droits et le retour sur le stockage d'origine ; une
-restauration native depuis une autre copie nécessite une procédure adaptée,
-puisque ses inodes diffèrent. Une désinstallation du paquet conserve les
-journaux et les fichiers, mais ne revient pas automatiquement à Nextcloud.
+`backup create` sauvegarde les données LiteCloud. Sauvegardez le journal externe
+à part, gardez-le privé et notez la version du binaire. La restauration des
+propriétaires à partir du journal dépend des identités d’origine sur disque. La
+désinstallation du paquet conserve les fichiers et les journaux.

@@ -56,4 +56,6 @@ Startup cleanup invalidates the temporary area when needed. Full backups retain
 both tables. Changes made directly on disk require an offline
 [`reindex`](architecture.md#backup-and-recovery). The last complete value
 remains available during a recalculation. A dry run leaves the cache unchanged.
-See [schema and rollback notes](administration.md#upgrade-an-existing-instance).
+When upgrading from version 0.7.x, LiteCloud keeps the measured folder sizes and
+calculates trash and transfer usage in the background. See
+[schema and rollback notes](administration.md#upgrade-an-existing-instance).

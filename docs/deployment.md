@@ -64,10 +64,12 @@ LITECLOUD_WEB_DIR=/usr/share/litecloud/web
 
 Use literal assignments compatible with both the shell and systemd
 `EnvironmentFile`, with absolute paths and quotes around values that contain
-spaces. systemd and `litecloud-admin` load this file explicitly. dpkg preserves
-it as a conffile. Check that port 8081 is free, particularly if an older local
-configuration still uses 8080. Preview and Vite development use backend
-port 8080.
+spaces. Avoid `export`, commands and variable references. systemd and
+`litecloud-admin` load this file explicitly. dpkg preserves it as a conffile.
+The package uses port 8081 to leave port 8080 available to the Nextcloud snap.
+Check that the port is free with `sudo ss -ltnp '( sport = :8081 )'` and review
+any older local configuration that still uses 8080. Preview and Vite development
+use backend port 8080.
 
 For a fresh installation, create an account. If migrating from Nextcloud,
 complete the [migration](migration.md) before creating an account here.
@@ -156,16 +158,24 @@ manifest. If recovering from only the files and identity manifest, preserve the
 damaged state before using `users import`, `reindex alice --dry-run`,
 `reindex alice` and `users password alice` to rebuild an account.
 
+## Clients and cutover checks
+
 Test the HTTPS endpoint with disposable data. For generic WebDAV, use an app
 password and `https://litecloud.example.com/remote.php/dav/files/alice/`. For
-Nextcloud apps, add the HTTPS origin and authorize each device.
+Nextcloud apps, add the HTTPS origin and authorize each device in the browser.
+Check uploads, downloads, edits, moves, deletes and resuming downloads with the
+client versions you use. For the first sync, choose a disposable local folder
+rather than a folder already linked to Nextcloud.
 [Client validation checklist](nextcloud-compatibility.md#client-validation).
 
 ## Upgrade and remove
 
 `debian/changelog` sets the package version. The leading version matches the
 Rust and npm application version. The suffix `-1` identifies the first packaging
-revision for that application version.
+revision for that application version. For example, package `0.12.0-1` contains
+LiteCloud `0.12.0`. Later revisions can change the packaging without changing
+the application version. The build checks that the application and package
+versions agree.
 
 1. Verify a backup and put the service back in the state you want after the
    upgrade. [Backups](backups.md).

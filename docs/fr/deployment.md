@@ -1,106 +1,91 @@
-# Déploiement Linux
+# Déploiement sous Linux
 
 [English](../deployment.md)
 
-LiteCloud s'exécute avec un compte système dédié, derrière un reverse proxy
-HTTPS. Le serveur n'a besoin ni de Rust, ni de Node, ni de Redis/MySQL. Le
-binaire embarque SQLite ; le frontend est compilé une fois sur le PC de
-construction. La validation avec les applications Nextcloud réelles reste à
-faire avant de leur confier les seules copies de fichiers personnels.
+LiteCloud tourne sous un compte système dédié, derrière un proxy inverse HTTPS.
+Le paquet contient le binaire Rust, SQLite et l’interface web compilée. Si le
+serveur dispose de peu de mémoire, construisez le paquet sur une autre machine.
 
 ## Construire le paquet Debian
 
-Sur le PC de développement, avec Node et un moteur Docker Linux démarré :
+Sur la machine de développement, installez Node.js, démarrez un moteur Docker en
+mode Linux, puis lancez la construction.
 
 ```sh
 npm run package:deb
 ```
 
-Le script utilise Docker directement, ou le Docker de la distribution WSL par
-défaut sous Windows. Il télécharge les images officielles Node/Rust et les
-dépendances verrouillées, compile le web, exécute les tests Rust sous Linux et
-vérifie l'installation, la connexion HTTP et la conservation des données lors
-d'une réinstallation, mise à jour et désinstallation avant d'exporter
-`target/packages/litecloud_0.12.0-1_amd64.deb`. Le contexte Docker contient une
-liste explicite de sources ; ni `data/`, ni `.env`, ni `.git`, ni les exports
-personnels ne sont envoyés au constructeur.
+Le script utilise Docker directement ou, sous Windows, celui de la distribution
+WSL par défaut. Il compile l’interface et le binaire, lance les tests Rust sous
+Linux, puis vérifie l’installation, la mise à jour, la désinstallation et le
+proxy HTTPS dans un conteneur Ubuntu 22.04. Le paquet
+`litecloud_<version>_amd64.deb` apparaît dans `target/packages/`. Docker reçoit
+uniquement les fichiers nécessaires à la construction. Vos données et
+l’historique Git restent hors du contexte de construction.
 
-La base de compilation est Debian 12 (image officielle `rust:bookworm`), avec
-Rust stable et glibc. Le compilateur fourni par l'image est utilisé directement,
-sans seconde toolchain ni numéro de version Rust fixé dans le Dockerfile. Le
-paquet déclare les dépendances réellement nécessaires grâce à `dh_shlibdeps`. Le
-parcours d'installation et le proxy nginx sont vérifiés dans Ubuntu 22.04 amd64,
-avec glibc 2.35 et systemd 249. Le paquet demande glibc 2.34 au minimum ; ce
-n'est pas un binaire universel. Pour ARM64, la commande accepte
-`npm run package:deb -- linux/arm64` ; Docker doit pouvoir construire pour cette
-architecture, qui nécessite sa propre validation.
-
-La CI fournit aussi l'archive manuelle `litecloud-linux.tar.gz`, distincte du
-`.deb`.
+La compilation utilise Debian 12 et le compilateur stable fourni par
+`rust:bookworm`. Le paquet exige glibc 2.34 au minimum. `dh_shlibdeps` détermine
+les bibliothèques à déclarer comme dépendances. La CI cible amd64. Pour
+construire sur ARM64, utilisez `npm run package:deb -- linux/arm64` avec un
+moteur Docker compatible, puis vérifiez le paquet sur cette architecture.
 
 ## Installer et paramétrer
 
-Sur le serveur Debian/Ubuntu compatible, après transfert du paquet :
+Transférez le paquet sur le serveur et utilisez le nom du fichier construit.
 
 ```sh
 sudo apt install ./litecloud_0.12.0-1_amd64.deb
 sudoedit /etc/litecloud/litecloud.env
 ```
 
-L'installation crée le compte système `litecloud`, le dossier privé
-`/var/lib/litecloud` en mode 700 et les fichiers suivants :
+| Chemin                                  | Usage                                                   |
+| --------------------------------------- | ------------------------------------------------------- |
+| `/usr/bin/litecloud-server`             | Serveur et commandes hors ligne                         |
+| `/usr/sbin/litecloud-admin`             | Commandes avec le compte et la configuration du service |
+| `/usr/sbin/litecloud-nextcloud-prepare` | Préparation de la migration depuis le snap Nextcloud    |
+| `/usr/share/litecloud/web/`             | Interface web compilée                                  |
+| `/etc/litecloud/litecloud.env`          | Configuration réservée à `root`, mode `0600`            |
+| `/var/lib/litecloud/data/`              | Stockage privé créé à la première utilisation           |
+| `/var/lib/litecloud-migrations/`        | Journaux de migration réservés à `root`                 |
 
-| Chemin                                  | Usage                                           |
-| --------------------------------------- | ----------------------------------------------- |
-| `/usr/bin/litecloud-server`             | Serveur et commandes hors ligne                 |
-| `/usr/sbin/litecloud-admin`             | Administration avec la configuration du service |
-| `/usr/sbin/litecloud-nextcloud-prepare` | Préparation automatique depuis le snap          |
-| `/usr/share/litecloud/web/`             | Interface compilée, accessible en lecture seule |
-| `/etc/litecloud/litecloud.env`          | Configuration root en mode 600                  |
-| `/var/lib/litecloud/data/`              | Stockage natif créé à la première utilisation   |
-| `/var/lib/litecloud-migrations/`        | Journaux de déplacement privés pour root        |
+L’installation crée le compte système `litecloud` et le dossier privé
+`/var/lib/litecloud` (mode `0700`). Le sous-dossier `data/` reste disponible
+pour une migration. Créez le premier compte LiteCloud et démarrez le service
+lorsque la configuration est prête.
 
-À la première installation, le service n'est ni activé, ni démarré
-automatiquement. Aucun compte applicatif n'est créé. Le dossier `data/` n'est
-pas créé par l'installateur, ce qui permet un import vers cette destination
-encore inexistante.
-
-Renseigner au minimum l'origine HTTPS exacte, sans chemin :
+Indiquez l’origine HTTPS exacte de LiteCloud, sans chemin.
 
 ```sh
 LITECLOUD_DATA_DIR=/var/lib/litecloud/data
 LITECLOUD_LISTEN=127.0.0.1:8081
 LITECLOUD_MAX_UPLOAD_BYTES=1073741824
-LITECLOUD_PUBLIC_URL=https://cloud.exemple.fr
+LITECLOUD_PUBLIC_URL=https://litecloud.example.com
 LITECLOUD_WEB_DIR=/usr/share/litecloud/web
 ```
 
-Conserver des affectations littérales compatibles avec le shell et
-`EnvironmentFile` : pas de commande, d'expansion de variable ou de `export`. Les
-chemins doivent être absolus ; entourer de guillemets un chemin contenant des
-espaces. Le binaire seul ne charge pas ce fichier : systemd et `litecloud-admin`
-le chargent explicitement. La configuration reste conservée par dpkg lors des
-mises à jour, selon les règles des
-[conffiles Debian](https://www.debian.org/doc/debian-policy/ch-files.html#configuration-files).
+Utilisez des valeurs littérales compatibles avec le shell et `EnvironmentFile`
+de systemd. Les chemins doivent être absolus, avec des guillemets s’ils
+contiennent des espaces. Évitez `export`, les commandes et les références à
+d’autres variables. systemd et `litecloud-admin` chargent ce fichier. dpkg le
+traite comme un fichier de configuration à conserver lors des mises à jour.
 
-Le port du paquet est 8081 pour laisser 8080 au snap Nextcloud. Vérifier
-qu'aucun autre service ne l'utilise avec `sudo ss -ltnp '( sport = :8081 )'`.
-Une configuration locale conservée lors d'une mise à jour doit être vérifiée
-explicitement si elle utilisait 8080. Le développement Vite et `npm run preview`
-continuent d'utiliser 8080.
+Le paquet utilise le port 8081 pour laisser le port 8080 au snap Nextcloud.
+Vérifiez que le port est libre avec `sudo ss -ltnp '( sport = :8081 )'`.
+Vérifiez aussi le port si vous avez conservé une ancienne configuration qui
+utilisait 8080. Le serveur de développement Vite et `npm run preview` utilisent
+toujours le serveur local sur le port 8080.
 
-Pour une nouvelle installation sans migration :
+Pour une première installation, créez un compte. Si vous migrez depuis
+Nextcloud, suivez d’abord le [guide de migration](migration.md), car l’import
+exige un dossier de destination encore absent.
 
 ```sh
 sudo litecloud-admin users add alice
 ```
 
-Le mot de passe est saisi masqué, avec 8 caractères minimum. Le quota initial
-est de 10 Gio ; ajouter `--quota-gib 20` pour le modifier. Pour reprendre
-Nextcloud, suivre plutôt le [guide d'import](migration.md) **avant** cette
-commande, car l'import exige une destination neuve.
-
-Configurer HTTPS, puis démarrer volontairement :
+Saisissez un mot de passe d’au moins huit caractères. Le quota initial est de 10
+Gio. Ajoutez `--quota-gib 20` pour passer à 20 Gio. Configurez HTTPS puis
+démarrez le service.
 
 ```sh
 sudo systemctl enable --now litecloud
@@ -108,64 +93,53 @@ sudo systemctl status litecloud
 sudo journalctl -u litecloud -n 50
 ```
 
-Le service écoute uniquement sur loopback. Il ne peut écrire que dans
-`/var/lib/litecloud`, avec `UMask=0077`, sans privilèges ni accès aux dossiers
-personnels. `MemoryMax=256M` est un garde-fou : mesurer la consommation sur le
-serveur cible. Une limite atteinte peut provoquer un redémarrage.
+Le service écoute sur l’interface locale et peut écrire dans
+`/var/lib/litecloud` avec `UMask=0077`. `MemoryMax=256M` limite la mémoire du
+processus. Un dépassement peut provoquer son redémarrage. Mesurez la
+consommation sur votre serveur.
 
-Pour déplacer le stockage, utiliser de préférence un volume monté dans
-`/var/lib/litecloud`, avec les mêmes permissions. Un lien symbolique du dossier
-de données est refusé. Si `LITECLOUD_DATA_DIR` pointe ailleurs, adapter aussi
-`ReadWritePaths` via `sudo systemctl edit litecloud`, puis
-`sudo systemctl daemon-reload`. systemd ne substitue pas cette variable dans les
-chemins de sa protection. Ne pas modifier récursivement les droits d'un ancien
-stockage Nextcloud pour le rendre accessible au service.
+Pour utiliser un autre volume, montez-le dans `/var/lib/litecloud` ou adaptez
+`ReadWritePaths` avec `sudo systemctl edit litecloud`, puis relancez
+`sudo systemctl daemon-reload`. systemd ne remplace pas `LITECLOUD_DATA_DIR`
+dans ce réglage. Utilisez un vrai répertoire pour les données. Si Nextcloud est
+encore installé, conservez les droits de son stockage.
 
 ## Configurer nginx et la coexistence avec le snap
 
-Ne pas installer automatiquement un second serveur sur les ports 80/443 : le
-snap Nextcloud peut déjà les utiliser. Prévoir un reverse proxy commun, ou
-adapter le proxy existant et les ports internes. Un domaine distinct pour
-LiteCloud pendant l'essai évite de rediriger accidentellement les anciens
-clients. DNS, certificats et pare-feu restent des réglages d'hébergement.
+Si un proxy occupe déjà les ports 80 et 443, utilisez-le aussi pour LiteCloud.
+Vérifiez les ports utilisés par le snap Nextcloud. Pendant l’essai, utilisez un
+domaine distinct pour que les clients existants continuent à joindre Nextcloud.
 
-Le fichier `nginx-litecloud.conf`, également installé dans
-`/usr/share/litecloud/examples/`, fournit un virtual host complet pour
-`litecloud.example.com`. Adapter le nom, les certificats et les adresses
-d'écoute à nginx existant. Si le domaine possède déjà un bloc TLS, reprendre son
-bloc `location /` plutôt que déclarer le même domaine deux fois. Le paquet
-n'installe ni n'active nginx ou ses sites sur le serveur.
+L’exemple `nginx-litecloud.conf` figure dans `deploy/` dans le dépôt, à la
+racine de l’archive CI et dans `/usr/share/litecloud/examples/` après
+installation du paquet. Adaptez le nom de domaine, les certificats et les
+adresses d’écoute. Si nginx dispose déjà d’un hôte TLS pour cette adresse,
+reprenez son bloc `location /`. Le paquet vous laisse configurer le proxy.
 
-L'exemple utilise HTTP/1.1 vers `127.0.0.1:8081`, désactive le tamponnement
-complet des requêtes et réponses, le cache et les tentatives implicites vers un
-autre backend. Les gros fichiers passent en flux, y compris les uploads HTTP
-chunked, sans seconde copie complète dans les temporaires de nginx. Les délais
-autorisent les transferts lents, avec une limite d'inactivité.
-
-Le journal d'accès contient seulement date, méthode, statut, taille et durée.
-Les erreurs nginx peuvent contenir l'URI : réserver ces journaux à
-l'administration (par exemple `root:adm`, mode 640), sans journalisation debug.
-Après intégration et préparation du certificat :
+L’exemple transmet les requêtes et réponses en continu en HTTP/1.1 vers
+`127.0.0.1:8081`. Il désactive la mise en cache et les nouvelles tentatives
+automatiques de nginx vers le serveur. Le journal d’accès contient la date, la
+méthode, le statut, la taille et la durée. Les erreurs nginx peuvent contenir
+l’URI. Réservez leur lecture aux administrateurs et laissez le mode de débogage
+désactivé.
+[Requêtes et tamponnement dans nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering)
+·
+[Réponses et tamponnement dans nginx](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering).
 
 ```sh
 sudo nginx -t
 sudo systemctl reload nginx
 ```
 
-La validation du paquet teste ce fichier sous Ubuntu 22.04 : connexion HTTPS,
-cookie Secure, upload chunked transmis avant sa fin, téléchargement avec reprise
-et refus d'une origine étrangère. Elle ne remplace pas la vérification des
-certificats, du routage et du service systemd sur le serveur réel.
+Les tests du paquet vérifient HTTPS, les cookies Secure, la transmission des
+requêtes HTTP `chunked` sans attendre la requête entière, la reprise des
+téléchargements et le contrôle de l’origine. Sur votre serveur, vérifiez le DNS,
+les certificats, le routage et l’état du service systemd.
 
-Sources :
-[tamponnement des requêtes](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering)
-et
-[des réponses](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_buffering).
-
-Pour une installation utilisant déjà Caddy, l'autre exemple reste disponible :
+Pour Caddy, adaptez le `Caddyfile` fourni au même endroit.
 
 ```caddyfile
-cloud.exemple.fr {
+litecloud.example.com {
     reverse_proxy 127.0.0.1:8081 {
         transport http {
             response_header_timeout 1h
@@ -174,23 +148,21 @@ cloud.exemple.fr {
 }
 ```
 
-Valider avant de recharger le proxy. Ne pas mettre les réponses privées en
-cache, ni tamponner entièrement les uploads. La limite initiale par fichier est
-de 1 Gio ; le quota du compte s'applique aussi. Les lectures de transfert
-peuvent durer une heure avec 30 secondes maximum d'inactivité.
-
-Sources : [installation Caddy](https://caddyserver.com/docs/install) et
-[reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
+Validez la configuration avant de recharger le proxy. Évitez de mettre les
+réponses privées en cache et de stocker un envoi complet avant de le
+transmettre. Par défaut, un fichier peut atteindre 1 Gio dans la limite du quota
+disponible. Un envoi peut durer une heure, avec au plus 30 secondes sans
+réception. [Installation de Caddy](https://caddyserver.com/docs/install) ·
+[Configuration du proxy inverse](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
 
 ## Administration et sauvegardes
 
-L'[interface d'administration et le 2FA](administration.md) permettent de
-modifier les quotas sans arrêt du service. Le rôle administrateur reste réservé
-à la CLI et exige un second facteur validé pour accéder à cette interface.
+Les personnes autorisées à administrer l’instance peuvent modifier les quotas
+depuis l’interface web avec la double authentification. Le service reste actif.
+Voir le [guide d’administration](administration.md).
 
-Arrêter le service avant d'administrer le stockage ; un verrou refuse un
-deuxième processus. Le wrapper exécute les commandes avec le compte système et
-la même configuration que le service :
+Arrêtez le service avant d’exécuter une commande qui prend le verrou de
+l’instance. `litecloud-admin` utilise le compte et la configuration du service.
 
 ```sh
 sudo systemctl stop litecloud
@@ -200,118 +172,65 @@ sudo litecloud-admin users export --output /var/lib/litecloud/accounts.json
 sudo systemctl start litecloud
 ```
 
-Le manifeste d'identités ne contient ni mot de passe ni jeton. Le conserver hors
-du serveur avec une sauvegarde complète. Les commandes `backup create`,
-`backup verify` et `backup restore` sont également disponibles via le wrapper.
-Les destinations sont explicites et ne sont jamais écrasées. Voir les
-[sauvegardes vérifiées](backups.md), notamment les droits du dossier parent de
-destination pour le compte `litecloud`.
-
-Les fichiers et sauvegardes restent en clair sur disque : les protéger au niveau
-du système. La restauration native révoque les anciens accès. Une perte de
-SQLite nécessite les fichiers et le manifeste d'identités : `users import`,
-`reindex alice --dry-run`, `reindex alice`, puis `users password alice`
-permettent de reconstruire un compte inactif avec un nouveau mot de passe.
-Sauvegarder l'état endommagé avant intervention.
+Conservez des [sauvegardes complètes et vérifiées](backups.md) et gardez une
+copie de l’export des identités à part. Cet export ne contient aucun mot de
+passe ni jeton. Si vous disposez seulement des fichiers et de cet export,
+préservez d’abord l’état endommagé. Utilisez ensuite `users import`,
+`reindex alice --dry-run`, `reindex alice` et `users password alice` pour
+rétablir le compte.
 
 ## Clients et validation avant bascule
 
-Ouvrir l'URL HTTPS et essayer d'abord des fichiers jetables. Dans l'application
-Nextcloud, saisir cette adresse puis autoriser l'appareil dans le navigateur.
-Les anciens jetons Nextcloud ne sont pas importés. Le client obtient un jeton
-LiteCloud révocable ; le mot de passe principal ne fonctionne pas en Basic Auth.
-Un client WebDAV générique utilise un mot de passe d'application et
-`https://cloud.exemple.fr/remote.php/dav/files/alice/`.
+Ouvrez l’adresse HTTPS et essayez d’abord des fichiers de test. Dans une
+application Nextcloud, ajoutez l’origine HTTPS et autorisez chaque appareil dans
+le navigateur. Un client WebDAV générique utilise un mot de passe d’application
+et l’adresse `https://litecloud.example.com/remote.php/dav/files/alice/`.
 
-Valider connexion, envoi, téléchargement, modification, déplacement, suppression
-et reprise des transferts avec les versions réellement utilisées. Éviter de
-relier immédiatement un dossier de synchronisation personnel rempli à une
-nouvelle identité serveur : certaines applications peuvent propager des
-suppressions ou recopier les fichiers. Le
-[périmètre compatible](nextcloud-compatibility.md) reste plus réduit que
-Nextcloud.
+Vérifiez l’envoi, le téléchargement, la modification, le déplacement, la
+suppression et la reprise avec les versions des clients que vous utilisez. Pour
+une première synchronisation, choisissez un dossier local de test plutôt qu’un
+dossier déjà relié à Nextcloud.
+[Vérifications côté client](nextcloud-compatibility.md#essai-densemble-attendu).
 
 ## Mise à jour et désinstallation
 
-Les versions du paquet sont déclarées dans `debian/changelog` ; incrémenter la
-version avant de distribuer une nouvelle construction. Même nom/version ne
-constituent pas une politique de mise à jour.
+La version du paquet figure dans `debian/changelog`. Dans `0.12.0-1`, `0.12.0`
+est la version de LiteCloud utilisée par Rust et npm, et `-1` indique la
+première révision Debian de cette version. Les révisions suivantes permettent de
+corriger le paquet sans changer la version de l’application. La construction
+vérifie que le binaire et le paquet annoncent la même version de LiteCloud.
 
-La version `0.12.0-1` correspond à LiteCloud `0.12.0`, première révision Debian.
-La version applicative est alignée dans les manifestes Cargo et npm et leurs
-fichiers de verrouillage. Les révisions `-2`, `-3`, etc. servent aux corrections
-du paquet sans nouvelle version applicative. La construction vérifie que le
-binaire annonce la même version applicative que le paquet.
+1. Vérifiez votre [sauvegarde](backups.md). Si elle nécessite un arrêt, remettez
+   ensuite le service dans l’état souhaité après la mise à jour.
+2. Installez le nouveau paquet avec
+   `sudo apt install ./litecloud_<version>_amd64.deb` en utilisant le nom du
+   fichier.
+3. Examinez les choix de configuration proposés par dpkg, puis vérifiez l’état
+   du service, les journaux et les opérations courantes sur les fichiers.
 
-1. Préparer une sauvegarde vérifiée. Si elle exige un arrêt, remettre ensuite le
-   service dans l'état souhaité avant l'installation du paquet.
-2. Installer le nouveau `.deb` avec `apt install ./nouveau-paquet.deb`.
-3. Vérifier les éventuelles différences de configuration proposées par dpkg.
-4. Contrôler l'état du service, les journaux et les opérations courantes.
+Après configuration, le paquet redémarre le service s’il tournait déjà. Un
+service arrêté le reste. Le réglage de démarrage automatique est conservé. Le
+paquet respecte les règles locales `policy-rc.d` et saute le redémarrage en
+l’absence d’un gestionnaire systemd actif. Si systemd signale une erreur au
+redémarrage, la configuration du paquet échoue. Pour que le paquet redémarre
+LiteCloud, laissez le service actif avant l’installation.
+[Configuration de dh_installsystemd](https://manpages.ubuntu.com/manpages/jammy/man1/dh_installsystemd.1.html).
 
-À partir de 0.4.0, le service reste actif pendant le remplacement du paquet,
-puis `deb-systemd-invoke try-restart` effectue son arrêt propre et son
-redémarrage après configuration. Un service volontairement arrêté reste arrêté,
-même s'il est activé au démarrage. Un service actif mais désactivé au démarrage
-est redémarré ; son activation ne change pas. Une première installation reste
-sans démarrage automatique.
+SQLite met le schéma à jour à l’ouverture de la base.
+[Versions du schéma et procédure de restauration](administration.md#mettre-à-jour-une-instance-existante).
+Avant la mise à jour, sauvegardez ensemble la base, sa clé `.mfa-key` et les
+fichiers de l’instance.
 
-Les politiques locales `policy-rc.d` sont respectées. Sans gestionnaire systemd
-actif, aucun démarrage n'est tenté. Un échec du script de configuration empêche
-d'atteindre le redémarrage ; une erreur renvoyée par systemd fait échouer la
-configuration du paquet avec un message explicite. Contrôler ensuite le statut
-et les journaux pour vérifier le bon démarrage de l'application.
+`sudo apt remove litecloud` conserve la configuration.
+`sudo apt purge litecloud` retire les fichiers de configuration fournis avec le
+paquet. Les deux commandes conservent le compte système et les données.
 
-Depuis 0.6.0, le schéma SQLite a changé. Pour une instance encore en 0.5.x,
-préserver la base avant migration en suivant la
-[procédure de sauvegarde des métadonnées](administration.md#mettre-à-jour-une-instance-existante).
-L'installation du paquet demande ensuite :
+## Installation manuelle
 
-```sh
-sudo apt install ./litecloud_0.12.0-1_amd64.deb
-```
-
-Ne pas arrêter manuellement un service que l'on souhaite retrouver actif après
-la mise à jour. Ce comportement s'appuie sur
-[dh_installsystemd](https://manpages.ubuntu.com/manpages/jammy/man1/dh_installsystemd.1.html)
-avec `--no-start --no-stop-on-upgrade`, un redémarrage conditionnel explicite
-dans `postinst` et un arrêt à la désinstallation dans `prerm`. Les contrôles du
-paquet simulent les échanges avec systemd dans le conteneur Ubuntu ; ils
-exécutent les vrais scripts dpkg et `deb-systemd-invoke`, y compris une
-transition depuis une ancienne politique d'arrêt dans `preinst`. Les migrations
-SQLite s'appliquent à l'ouverture. Un retour à un ancien binaire après migration
-demande la sauvegarde de base correspondante.
-
-En 0.7.0, le schéma passe à 4 et le service calcule progressivement les
-[tailles des dossiers](folder-sizes.md) en arrière-plan. Préserver la base et sa
-clé MFA avant cette mise à jour, y compris en venant de 0.6.x. Les anciens
-binaires 0.6.x ne prennent pas en charge le schéma 4.
-
-En 0.8.0, les [réglages d'aperçu](previews.md) ajoutent le schéma 5 et les
-[totaux de stockage persistants](storage-usage.md) le schéma 6. Les tailles de
-dossiers déjà mesurées sont conservées. Préserver la base et sa clé MFA avant
-installation ; un binaire 0.7.x ne peut pas ouvrir le schéma 6.
-
-En 0.9.0, les [invitations et récupérations par lien](account-links.md) ajoutent
-le schéma 7. Préserver la base et la clé MFA avant installation ; un binaire
-0.8.x ne peut pas ouvrir ce schéma. Aucun service d'email n'est requis. Les
-liens utilisent l'origine configurée dans `LITECLOUD_PUBLIC_URL`.
-
-En 0.10.0, les [partages publics](public-shares.md) ajoutent le schéma 8. Un
-binaire 0.9.x ne peut pas ouvrir cette base. Conserver SQLite et `.mfa-key`
-ensemble avant la mise à jour ; cette clé chiffre aussi les secrets des liens.
-Les routes publiques restent servies par le même reverse proxy.
-
-`apt remove litecloud` conserve la configuration ; `apt purge litecloud` retire
-les conffiles. Aucun script ne supprime le stockage ou le compte système, ni ne
-change récursivement les propriétaires de fichiers existants. Sauvegarder
-également la configuration avant une purge.
-
-## Installation manuelle alternative
-
-Pour un système sans dpkg, l'archive CI contient le binaire, `dist/`,
-`Caddyfile`, `litecloud.service` et les guides. L'exemple de service manuel
-utilise `/opt/litecloud` et `/var/lib/litecloud` comme stockage direct ; adapter
-ses variables dans l'unité et créer un compte système privé. Ne pas mélanger ce
-service manuel avec celui du paquet. Vérifier aussi la glibc de cette archive,
-construite sur le runner CI et non dans l'image Debian du `.deb`.
+L’archive CI `litecloud-linux.tar.gz` contient le binaire, `dist/`, des exemples
+de service et de proxy, la documentation et la licence. Si votre système ne
+dispose pas de dpkg, créez un compte système dédié et adaptez
+`litecloud.service`. Cet exemple utilise `/opt/litecloud` pour l’application et
+`/var/lib/litecloud` pour les données. Avec le paquet Debian, les données
+résident dans `/var/lib/litecloud/data`. Avant d’utiliser l’archive, vérifiez
+que la glibc de votre serveur est compatible avec le binaire compilé en CI.

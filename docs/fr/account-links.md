@@ -2,82 +2,66 @@
 
 [English](../account-links.md)
 
-À partir de 0.9.0, l'administrateur peut générer un lien à transmettre lui-même,
-sans configurer d'envoi d'email. La création et la révocation demandent son code
-2FA habituel. La consultation des liens en attente reste en lecture seule.
+Un administrateur peut inviter une personne ou l’aider à réinitialiser son mot
+de passe en lui envoyant un lien privé. LiteCloud peut générer ces liens sans
+service d’envoi d’e-mails. La création et la révocation demandent un
+[nouveau code de double authentification](administration.md#confirmer-une-modification-de-ladministration).
 
 ## Inviter une personne
 
-1. Dans **Administration**, choisir **Inviter une personne**.
-2. Indiquer l'identifiant et le quota en Gio, puis confirmer avec un nouveau
-   code de l'application d'authentification.
-3. Copier le lien affiché et le transmettre à la personne par un canal privé.
-4. La personne ouvre le lien et choisit son mot de passe, puis se connecte par
-   le formulaire habituel.
+1. Dans **Administration**, sélectionnez **Inviter une personne**.
+2. Saisissez l’identifiant et le quota en Gio, puis confirmez avec un code de
+   votre application d’authentification.
+3. Copiez le lien affiché et transmettez-le à la personne en privé.
+4. La personne ouvre le lien, choisit son mot de passe, puis se connecte.
 
-Le lien est valable **7 jours**. Le compte n'est créé qu'après validation du mot
-de passe ; il est actif, sans privilège d'administration. L'identifiant et le
-quota proviennent de l'invitation et ne peuvent pas être remplacés par le
-destinataire. Le 2FA peut ensuite être configuré dans **Mon profil**.
+L’invitation est valable sept jours. Le compte devient actif lorsque la personne
+valide son mot de passe. L’identifiant et le quota sont fixés par
+l’administrateur. Le compte est créé avec le rôle d’utilisateur. La personne
+peut ensuite activer la double authentification dans **Mon profil**.
 
-Une nouvelle invitation pour le même identifiant remplace la précédente. Un
-identifiant déjà utilisé ne peut pas être invité à nouveau.
+Une nouvelle invitation remplace le lien en attente pour le même identifiant. Un
+compte doit disposer d’un identifiant encore disponible pour être invité.
 
 ## Réinitialiser un mot de passe
 
-Dans la liste des utilisateurs, le bouton en forme de cadenas génère un lien
-pour le compte choisi. Il est valable **1 heure** et ne change rien tant que la
-personne n'a pas choisi et confirmé son nouveau mot de passe. Un compte
-désactivé ne peut pas récupérer l'accès par ce mécanisme.
+Dans la liste des comptes, utilisez le bouton en forme de cadenas pour créer un
+lien de réinitialisation. Le lien est valable une heure pour un compte actif. Le
+mot de passe change lorsque la personne termine le formulaire. Si la double
+authentification est activée, le formulaire demande aussi un code
+d’authentification ou un code de secours encore inutilisé.
 
-Si le 2FA est activé sur le compte, le formulaire demande aussi un code de
-l'application ou un code de secours inutilisé. Le second facteur et le rôle sont
-conservés. La réinitialisation déconnecte les sessions web et révoque les accès
-d'application et les demandes de connexion en attente. La personne doit ensuite
-se connecter normalement, avec son second facteur s'il est activé.
-
-Un nouveau lien de réinitialisation remplace le précédent pour ce compte. Les
-fichiers, la corbeille et le quota ne sont pas modifiés.
+La réinitialisation conserve le rôle et le second facteur, puis déconnecte les
+sessions et révoque les mots de passe d’application, les autorisations
+d’appareil en attente et les [liens publics](public-shares.md). La personne doit
+se reconnecter. Un nouveau lien de réinitialisation remplace le précédent.
 
 ## Liens en attente et révocation
 
-Depuis 0.10.0, la réinitialisation du mot de passe révoque aussi les
-[partages publics](public-shares.md) du compte. Cela retire les accès délégués
-qui auraient pu être créés avant la récupération du compte.
+**Liens d’accès en attente** indique le destinataire, le type de lien et la date
+d’expiration. Pour révoquer un lien, confirmez avec un nouveau code de double
+authentification. Les liens expirés ou utilisés disparaissent de la liste.
 
-La section **Liens d'accès en attente** affiche le destinataire, le type de lien
-et son expiration. Elle permet de révoquer un lien après confirmation 2FA. Les
-liens utilisés ou expirés ne figurent plus dans cette liste.
+Le lien complet s’affiche uniquement à sa création. Si vous avez fermé la
+fenêtre avant de le copier, créez un nouveau lien. Une révocation des accès du
+destinataire ou de l’administrateur qui a créé le lien invalide également ce
+dernier. La restauration d’une sauvegarde révoque tous les liens en attente.
 
-Le lien complet est affiché uniquement au moment de sa génération. Si cette
-fenêtre a été fermée avant la copie, générer un nouveau lien. Les liens sont
-invalidés lorsque les accès de leur destinataire ou de l'admin émetteur sont
-révoqués, notamment lors d'un changement de mot de passe ou de rôle. Une
-restauration de sauvegarde révoque toutes les invitations et récupérations en
-attente, comme les anciennes connexions.
+## Comment le jeton est protégé
 
-## Secret dans le fragment
+Les liens ont la forme `/access#token=…`. Le navigateur retire le fragment après
+l’avoir lu et garde le jeton en mémoire dans la page. Pour continuer après avoir
+rechargé la page, ouvrez à nouveau le lien original. Ouvrir un autre lien dans
+le même onglet remplace le jeton précédent.
 
-La forme du lien est `/access#token=…`. Le fragment après `#` n'est pas envoyé
-avec la requête HTTP de navigation et ne se retrouve donc pas dans les URL des
-journaux du serveur. Le navigateur l'extrait et le retire de la barre d'adresse,
-puis transmet le jeton dans le corps JSON d'une requête POST sur la même
-origine. Un lien reçu dans le même onglet remplace correctement le précédent.
+La requête de navigation omet le fragment. Le navigateur envoie le jeton dans le
+corps d’une requête POST sur la même origine. Le lien est utilisé lorsque le mot
+de passe est enregistré. Une messagerie peut donc en afficher un aperçu sans
+créer de compte ni changer de mot de passe.
 
-Le jeton reste seulement en mémoire dans la page. Recharger celle-ci après
-l'effacement du fragment impose de rouvrir le lien original. La simple ouverture
-ou l'inspection ne consomme pas le lien : seul l'enregistrement du mot de passe
-l'utilise. Une prévisualisation de message ne crée donc pas de compte et ne
-change aucun mot de passe.
-
-Les réponses utilisent `Cache-Control: no-store` et
-`Referrer-Policy: no-referrer`. SQLite conserve uniquement l'empreinte SHA-256
-d'un secret de 256 bits ; aucun jeton lisible n'est enregistré. La consommation
-du lien et l'écriture du compte partagent une transaction. Les calculs de mot de
-passe respectent le même budget mémoire que les connexions, avec un seul calcul
-à la fois. Les points d'entrée publics sont limités en fréquence.
-
-Références :
-[fragments URI (MDN)](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment)
-et
-[récupération de mot de passe (OWASP)](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+Les réponses portent les en-têtes `Cache-Control: no-store` et
+`Referrer-Policy: no-referrer`. SQLite ne conserve que l’empreinte SHA-256 du
+secret de 256 bits. L’utilisation du lien et la modification du compte
+s’effectuent dans une même transaction. Les points d’entrée publics ont une
+limite de fréquence. Les vérifications et calculs de mots de passe partagent la
+même limite qu’à la connexion, avec un calcul à la fois.

@@ -2,146 +2,114 @@
 
 [English](../public-shares.md)
 
-Depuis 0.10.0, un utilisateur peut partager un fichier en lecture seule avec une
-personne sans compte LiteCloud. Il peut créer plusieurs liens indépendants pour
-un même fichier. Les dossiers, dépôts de fichiers et partages entre comptes ne
-sont pas pris en charge dans cette première version.
+Un lien public donne accès en lecture à un fichier individuel, même à une
+personne qui n’a pas de compte. Vous pouvez créer plusieurs liens pour le même
+fichier. Les dossiers, les dépôts de fichiers et le partage entre comptes
+restent hors périmètre.
 
 ## Créer et retrouver un lien
 
-Dans le menu d'un fichier, choisir **Partager par lien**, puis **Créer un
-lien**. Le mot de passe et les deux dates sont facultatifs. Le destinataire peut
-télécharger le fichier et utiliser les lecteurs d'aperçu habituels. Les seuils
-d'aperçu du serveur restent applicables, ainsi que le déclenchement volontaire
-de la lecture audio et vidéo.
+Dans le menu du fichier, sélectionnez **Partager par lien**, puis **Créer un
+lien**. Le mot de passe et les dates sont facultatifs. Le destinataire peut
+télécharger le fichier et utiliser les [aperçus](previews.md), avec les mêmes
+seuils et la même lecture audio ou vidéo à la demande.
 
-Un badge de partage apparaît près du fichier en liste et en grille, tant qu'il
-possède un lien actif ou programmé. Cliquer dessus rouvre la gestion des liens.
-**Mes partages**, chargé à la demande, regroupe tous les liens du compte, y
-compris les liens expirés. Il permet de recopier, modifier et révoquer un lien.
-Les changements et l'actualisation explicite suffisent ; aucun polling permanent
-de cette liste n'est nécessaire.
+Un badge apparaît en liste et en grille si le fichier a un lien actif ou
+programmé. Cliquez sur ce badge pour gérer les liens du fichier. **Mes
+partages** affiche tous les liens du compte, y compris ceux qui ont expiré. Vous
+pouvez y recopier, modifier ou révoquer un lien. La liste se met à jour après
+une modification ou lorsque vous cliquez sur **Actualiser**.
 
 ## Mot de passe et période
 
-Le mot de passe suit la limite des comptes : 8 caractères minimum, 1 024 octets
-maximum. Dans une modification, un champ vide conserve la protection actuelle ;
-décocher **Protéger par mot de passe** la retire. Le mot de passe n'est jamais
-renvoyé au propriétaire. Transmettre le mot de passe séparément du lien.
+Choisissez au moins 8 caractères et au plus 1 024 octets. Lors d’une
+modification, laisser le champ vide conserve le mot de passe en place.
+Désactivez **Protéger par mot de passe** pour le retirer. Le serveur ne renvoie
+pas le mot de passe au propriétaire. Transmettez-le à part.
 
-- Sans début, le lien est accessible dès sa création.
-- Sans fin, aucune expiration n'est appliquée.
-- Les deux bornes peuvent être définies séparément.
-- Le début est inclus et la fin exclue. Lorsque les deux sont présents, la fin
-  doit être strictement postérieure au début.
+La date de début et la date de fin sont indépendantes. Sans début, le lien est
+accessible dès sa création. Sans fin, il reste valable jusqu’à révocation. Le
+lien devient accessible à l’heure de début et cesse de l’être à l’heure de fin.
+Si vous renseignez les deux, la fin doit être après le début.
 
-La saisie utilise le fuseau du navigateur, affiché dans la modale. SQLite stocke
-des secondes UTC et l'autorisation utilise l'horloge du serveur. Les secondes
-d'une date définie par API sont conservées lorsqu'un champ n'est pas modifié.
-L'expiration fonctionne sans tâche planifiée.
+Le formulaire affiche le fuseau horaire du navigateur. SQLite stocke le nombre
+de secondes en UTC et le serveur vérifie la période avec sa propre horloge. Il
+conserve la précision à la seconde d’une date fixée par API tant que le champ
+correspondant reste intact. L’expiration est vérifiée à chaque accès.
 
-## Accès public et sécurité
+## Accès public et révocation
 
-Le lien prend la forme `/s#token=…`, avec un secret aléatoire de 256 bits. Le
-fragment reste dans l'adresse pour pouvoir rouvrir et transmettre ce lien
-réutilisable ; il n'est pas envoyé dans les URL des requêtes HTTP. Le navigateur
-présente le secret dans le corps d'un POST sur la même origine. Ne pas
-configurer le reverse proxy pour journaliser les corps, cookies ou en-têtes
-d'autorisation.
+Le lien est de la forme `/s#token=…`. Son secret est aléatoire et contient 256
+bits. Le fragment reste dans l’adresse pour permettre de rouvrir et partager le
+lien. Le navigateur envoie le secret dans le corps d’une requête POST sur la
+même origine. Gardez les corps, cookies et en-têtes d’autorisation hors des
+journaux du proxy.
 
-Un partage protégé ne révèle ni nom, ni taille, ni chemin avant déverrouillage.
-Le mot de passe est haché avec Argon2id et le calcul partage le sémaphore
-mémoire des connexions : un seul calcul à la fois. Les ouvertures ont leur
-propre budget de 30 requêtes par minute pour l'instance, distinct du budget des
-connexions. Cinq mots de passe erronés bloquent ce lien pendant une minute. Le
-compteur est conservé dans SQLite.
+Un lien protégé masque les métadonnées tant que le mot de passe n’a pas été
+validé. Le serveur utilise Argon2id et partage la limite d’un calcul de mot de
+passe à la fois avec les connexions. L’ouverture des liens a son propre plafond
+de 30 requêtes par minute, à l’échelle de l’instance. SQLite garde le nombre
+d’échecs. Après cinq erreurs, le lien est bloqué une minute.
 
-Après déverrouillage, un jeton distinct autorise la lecture pendant une heure.
-Son cookie `HttpOnly`, `SameSite=Strict` et `Secure` en HTTPS est limité aux
-routes de ce partage. Il n'ouvre aucune session utilisateur. Une nouvelle
-ouverture de la page protégée peut redemander son mot de passe.
+Une fois le mot de passe validé, un cookie limité aux routes du lien autorise la
+lecture pendant une heure. Il est marqué `HttpOnly` et `SameSite=Strict`, avec
+`Secure` en HTTPS. Rouvrir le lien peut demander de saisir à nouveau le mot de
+passe. Chaque requête, y compris HEAD et HTTP Range, vérifie le lien, le compte
+du propriétaire, la période et le droit temporaire. Les téléchargements publics
+peuvent utiliser quatre des huit téléchargements simultanés. Un téléchargement
+garde sa place jusqu’à la fin ou à la déconnexion du client.
 
-Chaque requête, y compris HEAD et les portions HTTP Range, vérifie le partage,
-son propriétaire actif, la période et le jeton temporaire. Le fichier est lu en
-streaming avec les limites de téléchargements existantes. Les lecteurs restent
-côté navigateur et le contenu actif n'est pas servi comme une page HTML.
+Modifier le mot de passe ou les dates révoque les accès temporaires et conserve
+le lien. Révoquer le lien bloque les nouvelles requêtes. Un transfert déjà
+accepté peut se terminer, et le destinataire garde les copies qu’il a
+téléchargées.
 
-Une modification du mot de passe ou des dates révoque les accès temporaires,
-mais conserve le lien. Une révocation refuse les nouvelles requêtes ; un
-téléchargement déjà accepté peut se terminer et une copie téléchargée ne peut
-pas être retirée.
+Un lien suit le fichier si vous le renommez ou le déplacez dans LiteCloud. Une
+copie a sa propre identité. La mise à la corbeille révoque les liens du fichier,
+y compris si vous le restaurez ensuite. Changer ou réinitialiser le mot de passe
+du compte, modifier son second facteur, désactiver le compte ou révoquer tous
+ses accès révoque également ses liens publics.
 
-Le lien suit les renommages et déplacements faits par LiteCloud, sans donner de
-droits sur les autres fichiers. Une copie n'hérite pas des liens. Une mise à la
-corbeille supprime les liens ; restaurer le fichier ou recréer son nom ne les
-réactive pas. Changer ou réinitialiser le mot de passe du compte, modifier sa
-protection 2FA, désactiver le compte ou révoquer tous ses accès supprime aussi
-les liens publics. Les fichiers restent conservés.
-
-SQLite conserve l'empreinte SHA-256 du secret et une copie chiffrée par
-XChaCha20-Poly1305, afin que le propriétaire puisse recopier un lien existant.
-Le contexte authentifié lie le secret au propriétaire et à son empreinte ; il
-est distinct du contexte TOTP. La clé demeure `.mfa-key`, avec son nom
-historique. Sauvegarder la base et la clé ensemble, même sans 2FA. La
-restauration d'une sauvegarde révoque tous les liens et accès temporaires.
-
-Les limites sont de 1 000 liens par compte, 32 accès temporaires par lien et 2
-048 accès temporaires pour l'instance. Les accès expirés sont nettoyés lors des
-ouvertures, sans nouveau service.
+SQLite conserve l’empreinte SHA-256 du secret et une copie chiffrée par
+XChaCha20-Poly1305 afin que le propriétaire puisse recopier le lien. Le
+chiffrement associe le secret au propriétaire et à son empreinte, avec un
+contexte distinct de celui du TOTP. Gardez `.mfa-key` avec SQLite, même sans
+double authentification. Une restauration révoque tous les liens publics et
+leurs accès temporaires. Les limites sont de 1 000 liens par compte, 32 accès
+temporaires par lien et 2 048 par instance. Les accès expirés sont nettoyés lors
+des ouvertures.
 
 ## API
 
-Les sessions et jetons d'application sont revérifiés dans la transaction de
-création, modification ou révocation. Une requête restée en attente ne peut pas
-créer un nouvel accès après la révocation de ses identifiants.
+Le serveur revérifie la session ou le mot de passe d’application dans la
+transaction de création, modification ou révocation. Les liens de la source sont
+suspendus pendant un déplacement et rétablis après la mise à jour de l’index. En
+cas de suppression ou de remplacement d’une destination par copie ou
+déplacement, LiteCloud révoque les liens touchés avant d’écrire sur le disque.
+Un envoi qui remplace le contenu du fichier conserve ses liens. Rouvrez l’aperçu
+si la version a changé. Si **Mes partages** signale un lien resté suspendu après
+une interruption, révoquez-le et créez-en un nouveau pour le bon fichier.
 
-Avant un déplacement, les liens de la source sont suspendus dans SQLite, puis
-réactivés seulement après la mise à jour complète de l'index. Les liens d'une
-suppression ou d'une destination remplacée par copie ou déplacement sont
-révoqués avant la modification du disque. Un nouvel envoi qui remplace le
-contenu du même fichier conserve ses liens ; un aperçu déjà ouvert doit être
-rouvert lorsque sa version change. Une interruption ou erreur intermédiaire ne
-permet donc pas à un ancien lien de pointer vers un fichier privé recréé au même
-chemin. Un lien resté suspendu est signalé dans **Mes partages** : le révoquer
-et en créer un nouveau pour publier à nouveau le fichier voulu.
+L’API native prend en charge `GET` et `POST /api/v1/shares`, puis `PUT` et
+`DELETE /api/v1/shares/{id}`. Le paramètre `path` filtre la liste. En PUT,
+`null` ou l’absence d’une date retire la limite correspondante. Omettez le mot
+de passe pour le conserver ou transmettez une chaîne vide pour le retirer.
 
-Au plus quatre téléchargements publics peuvent rester ouverts simultanément, sur
-les huit téléchargements de l'instance. Les lecteurs publics ne peuvent donc pas
-occuper tous les créneaux des accès privés. Le créneau reste réservé pendant la
-lecture du flux et est libéré à la fin ou à la déconnexion du client.
+WebDAV expose les liens actifs ou programmés aux clients authentifiés via
+`oc:share-types` et `oc:permissions`. Les opérations OCS passent par
+`/ocs/v2.php/apps/files_sharing/api/v1/shares` avec les mêmes contrôles de
+propriétaire. Utilisez `shareType=3`, `permissions=1`, un mot de passe
+d’application et `OCS-APIRequest: true`. L’API accepte les formulaires et le
+JSON. Les listes de destinataires sont vides. La valeur `redacted` indique qu’un
+lien est protégé.
 
-Les propriétés WebDAV `oc:share-types` et `oc:permissions` signalent les
-fichiers qui possèdent un lien actif ou programmé aux clients authentifiés.
+Pour `expireDate`, OCS accepte une date `AAAA-MM-JJ` à minuit UTC ou un instant
+RFC 3339. La date de début se règle dans l’interface web. L’URL OCS contient le
+fragment LiteCloud. Le WebDAV public Nextcloud est hors du périmètre pris en
+charge. Les parcours OCS restent à vérifier avec les applications clientes.
+[API de partage OCS](https://docs.nextcloud.com/server/stable/developer_manual/client_apis/OCS/ocs-share-api.html).
 
-L'API web authentifiée expose `GET` et `POST /api/v1/shares`, puis `PUT` et
-`DELETE /api/v1/shares/{id}`. Une liste peut être filtrée par `path`. Le PUT
-remplace les deux bornes : `null` ou une borne absente signifie aucune limite.
-Un mot de passe absent conserve l'ancien ; une chaîne vide le retire.
-
-L'API OCS utilise `/ocs/v2.php/apps/files_sharing/api/v1/shares`, avec les mêmes
-opérations et contrôles de propriétaire. Seul `shareType=3` et `permissions=1`
-est accepté. Les jetons d'application Nextcloud peuvent l'utiliser avec
-`OCS-APIRequest: true`. Les corps encodés comme formulaire et JSON sont
-acceptés. Les listes de destinataires sont vides ; aucun partage nominatif n'est
-annoncé.
-
-OCS expose le mot de passe sous l'indicateur `redacted`, jamais son empreinte,
-et l'expiration `expireDate`. Une date `AAAA-MM-JJ` est interprétée à minuit UTC
-; un instant RFC 3339 est aussi accepté. La borne de début reste un réglage web.
-L'URL renvoyée contient le fragment LiteCloud ; aucun secret n'est placé dans un
-chemin ou un paramètre de téléchargement public. Le WebDAV public Nextcloud
-n'est pas implémenté. La compatibilité des parcours complets reste à valider
-avec les applications réelles.
-
-La migration SQLite 8 ajoute les tables de liens et d'accès temporaires, avec
-index et suppression liée aux identités des fichiers. `time` est la seule
-nouvelle dépendance Rust : elle valide les dates calendaires OCS et les instants
-RFC 3339 sans réimplémenter un calendrier ni embarquer une base de fuseaux.
-Aucune bibliothèque frontend ni infrastructure supplémentaire n'est ajoutée.
-
-Références :
-[API OCS Nextcloud](https://docs.nextcloud.com/server/stable/developer_manual/client_apis/OCS/ocs-share-api.html),
-[fragments URI](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment),
-[hachage des mots de passe](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
-et
-[contrôles d'accès](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).
+Le schéma SQLite 8 ajoute les tables des liens et des accès temporaires. Les
+accès sont associés à l’identité des fichiers. La bibliothèque `time` valide les
+dates et les instants RFC 3339.
+[Compatibilité des versions SQLite](administration.md#mettre-à-jour-une-instance-existante).

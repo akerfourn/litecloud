@@ -4,14 +4,17 @@
 
 Navigate the visible file list with the side buttons or arrow keys. Folder
 entries are skipped and the image filter can restrict navigation to photos. The
-file menu supports renaming, moving, copying and sending a file to trash.
-Changing files cancels the previous request. The app loads one preview at a time
-and confirmation for manual loading applies to that file only.
+file menu supports renaming, moving, copying and sending a file to trash. After
+trashing a file, the preview moves to a neighbouring file. The panel and the
+navigation buttons stay in place, including on touchscreens, with a loading
+indicator while the preview loads and decodes. Changing files cancels the
+previous request. Manual loading applies only to the selected file.
 
 ## Automatic and manual previews
 
-Administrators can set global automatic thresholds in the preview settings.
-Changes require a browser session with 2FA and a fresh
+Administrators can edit global thresholds under **Administration → Automatic
+previews** using the pencil button. Changes require a browser session with 2FA
+and a fresh
 [admin confirmation](administration.md#confirm-administrative-changes).
 
 | Format      | Default automatic threshold | Maximum configurable threshold |
@@ -57,8 +60,8 @@ download action for the complete file.
 
 Playback always requires user action. Before that action the app requests
 neither media bytes nor metadata. [Video.js](https://videojs.org/) supplies
-browser controls, seeking, playback rate and video fullscreen. Decoding uses the
-browser's native support.
+browser controls in English and French, plus seeking, playback rate and video
+fullscreen. Decoding uses the browser's native support.
 
 The browser sends HEAD to check session and version, then reads `/api/v1/media`
 using HTTP Range and the same browser session. The `etag` parameter pins the

@@ -75,12 +75,12 @@ new second factor. A password change alone preserves 2FA.
 
 ## Confirm administrative changes
 
-Saving a quota or preview threshold and creating or revoking an account link
-require a fresh six-digit TOTP code. Read-only views require only the
-authenticated admin session. A wrong code clears the confirmation field while
-preserving edits. If you just used the current code to sign in or confirm
-another action, wait for the next code. Recovery codes are reserved for sign-in
-and recovery.
+Saving a quota, a preview threshold or the instance language, as well as
+creating or revoking an account link, requires a fresh six-digit TOTP code.
+Read-only views require only the authenticated admin session. A wrong code
+clears the confirmation field while preserving edits. If you just used the
+current code to sign in or confirm another action, wait for the next code.
+Recovery codes are reserved for sign-in and recovery.
 
 The browser sends `X-LiteCloud-Admin-Code` on admin writes alongside the session
 and origin checks. Keep the header out of logs. Verification and the write share
@@ -142,6 +142,10 @@ pre-upgrade database and key, and the file state must agree with that database.
 | 0.9.0         | 7      | Invitation and recovery links     |
 | 0.10.0        | 8      | Public file shares                |
 | 0.12.0        | 9      | Instance and account language     |
+
+With schema 3, existing accounts keep their sessions and can set up TOTP.
+Administrator roles are assigned separately. With schema 9, existing accounts
+inherit the instance language.
 
 If the files are already backed up separately, the following optional metadata
 snapshot saves SQLite, its key and package configuration in a new private

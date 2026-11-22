@@ -77,6 +77,11 @@ Individual checks are `npm run format:check`, `npm run lint`,
 <http://127.0.0.1:8080/healthz> and <http://127.0.0.1:8080/api/v1/server>. The
 tests use local fixtures after the dependencies are installed.
 
+On Windows, clear the web directory setting for the current PowerShell session
+with `Remove-Item Env:LITECLOUD_WEB_DIR -ErrorAction SilentlyContinue`. On Linux
+or macOS, use `unset LITECLOUD_WEB_DIR`. Restart the local backend after
+changing this setting or editing Rust code, then reload the browser.
+
 ## Optional browser check
 
 ```sh
@@ -96,3 +101,9 @@ sharing. Link and clipboard checks use fixture values. Backend integration tests
 and the
 [Nextcloud client checklist](nextcloud-compatibility.md#client-validation) cover
 the other verification layers.
+
+## Continuous integration
+
+GitHub Actions runs backend checks on Linux and Windows. It checks frontend
+formatting, lint, types, tests and build on Linux. It produces downloadable
+Linux artifacts. [Install on a server](deployment.md).
