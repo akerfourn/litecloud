@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, type FileEntry } from './api';
 
@@ -10,6 +11,7 @@ export function PreviewDeleteDialog({
   onClose: () => void;
   onDeleted: (entry: FileEntry) => void;
 }) {
+  useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,15 +50,21 @@ export function PreviewDeleteDialog({
     );
   return (
     <dialog ref={dialog} onCancel={cancel} aria-labelledby="preview-delete-title">
-      <h2 id="preview-delete-title">Mettre à la corbeille ?</h2>
-      <p className="muted">{entry.name} pourra être restauré depuis la corbeille.</p>
+      <h2 id="preview-delete-title">{translate('Move to trash?', 'Mettre à la corbeille ?')}</h2>
+      <p className="muted">
+        {entry.name}
+        {translate(
+          ' can be restored from the trash.',
+          ' pourra être restauré depuis la corbeille.',
+        )}
+      </p>
       {feedback}
       <div className="button-row">
         <button onClick={onClose} disabled={busy} autoFocus>
-          Annuler
+          {translate('Cancel', 'Annuler')}
         </button>
         <button className="primary" onClick={confirm} disabled={busy}>
-          Mettre à la corbeille
+          {translate('Move to trash', 'Mettre à la corbeille')}
         </button>
       </div>
     </dialog>

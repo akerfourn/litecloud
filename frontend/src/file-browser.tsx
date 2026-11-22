@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, type FileEntry } from './api';
 import type { FileAction } from './file-action';
@@ -34,6 +35,7 @@ export function FileBrowser({
   onChanged,
   enqueue,
 }: BrowserProps) {
+  useLanguage();
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<FileCategory>('all');
@@ -131,7 +133,9 @@ export function FileBrowser({
   if (action !== null) {
     if (action.kind === 'share')
       dialog = (
-        <Suspense fallback={<p role="status">Chargement des partages…</p>}>
+        <Suspense
+          fallback={<p role="status">{translate('Loading shares…', 'Chargement des partages…')}</p>}
+        >
           <ShareManager entry={action.entry} onClose={closeAction} onChanged={reload} />
         </Suspense>
       );
@@ -167,8 +171,13 @@ export function FileBrowser({
     dragOverlay = (
       <div className="drop-overlay">
         <Icon name="upload" />
-        <strong>Un peu de place par ici.</strong>
-        <span>Relâchez pour ajouter vos fichiers à ce dossier.</span>
+        <strong>{translate('Add files here.', 'Un peu de place par ici.')}</strong>
+        <span>
+          {translate(
+            'Release to upload your files to this folder.',
+            'Relâchez pour ajouter vos fichiers à ce dossier.',
+          )}
+        </span>
       </div>
     );
   return (
@@ -182,19 +191,20 @@ export function FileBrowser({
       {welcome}
       <div className="page-heading">
         <div>
-          <p className="eyebrow">BIEN CHEZ VOUS</p>
+          <p className="eyebrow">{translate('YOUR WORKSPACE', 'BIEN CHEZ VOUS')}</p>
           <h1>
-            Mes fichiers<span className="heading-dot">.</span>
+            {translate('My files', 'Mes fichiers')}
+            <span className="heading-dot">.</span>
           </h1>
         </div>
         <div className="button-row">
           <button onClick={folder} disabled={busy}>
             <Icon name="plus" />
-            Nouveau dossier
+            {translate('New folder', 'Nouveau dossier')}
           </button>
           <button className="primary" onClick={upload}>
             <Icon name="upload" />
-            Ajouter des fichiers
+            {translate('Add files', 'Ajouter des fichiers')}
           </button>
         </div>
       </div>
@@ -204,7 +214,7 @@ export function FileBrowser({
         type="file"
         multiple
         onChange={selected}
-        aria-label="Sélectionner des fichiers"
+        aria-label={translate('Select files', 'Sélectionner des fichiers')}
       />
       <FileCategories entries={entries} selected={category} onSelect={setCategory} />
       <FileToolbar
@@ -237,7 +247,10 @@ export function FileBrowser({
       />
       <p className="folder-hint">
         <Icon name="upload" />
-        Glissez depuis votre ordinateur pour ajouter, ou sur un dossier pour déplacer.
+        {translate(
+          'Drag files from your computer to upload, or onto a folder to move them.',
+          'Glissez depuis votre ordinateur pour ajouter, ou sur un dossier pour déplacer.',
+        )}
       </p>
       {dragOverlay}
       {dialog}

@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { Icon } from './icons';
 import type { AdminAccount, AdminUsage } from './admin-accounts';
 import { StorageUsage } from './storage-usage';
@@ -13,19 +14,21 @@ export function AdminAccountRow({
   onEdit: (account: AdminAccount) => void;
   onResetPassword: (account: AdminAccount) => void;
 }) {
+  useLanguage();
   function edit() {
     onEdit(account);
   }
   function resetPassword() {
     onResetPassword(account);
   }
-  let role = 'Compte personnel';
-  if (account.is_admin) role = 'Administrateur';
-  if (account.is_admin && !account.two_factor_enabled) role = 'Admin · 2FA requis';
-  let status = 'Désactivé';
-  if (account.enabled) status = 'Actif';
-  let mfa = 'Sans 2FA';
-  if (account.two_factor_enabled) mfa = '2FA activé';
+  let role = translate('Personal account', 'Compte personnel');
+  if (account.is_admin) role = translate('Administrator', 'Administrateur');
+  if (account.is_admin && !account.two_factor_enabled)
+    role = translate('Admin · 2FA required', 'Admin · 2FA requis');
+  let status = translate('Disabled', 'Désactivé');
+  if (account.enabled) status = translate('Active', 'Actif');
+  let mfa = translate('No 2FA', 'Sans 2FA');
+  if (account.two_factor_enabled) mfa = translate('2FA enabled', '2FA activé');
   return (
     <tr className="admin-account">
       <th scope="row">
@@ -54,16 +57,22 @@ export function AdminAccountRow({
       <td className="admin-actions">
         <button
           onClick={edit}
-          aria-label={`Modifier le quota de ${account.username}`}
-          title="Modifier le quota"
+          aria-label={translate(
+            `Edit quota for ${account.username}`,
+            `Modifier le quota de ${account.username}`,
+          )}
+          title={translate('Edit quota', 'Modifier le quota')}
         >
           <Icon name="rename" />
         </button>
         <button
           onClick={resetPassword}
           disabled={!account.enabled}
-          aria-label={`Générer un lien de réinitialisation pour ${account.username}`}
-          title="Réinitialiser le mot de passe"
+          aria-label={translate(
+            `Generate a password reset link for ${account.username}`,
+            `Générer un lien de réinitialisation pour ${account.username}`,
+          )}
+          title={translate('Reset password', 'Réinitialiser le mot de passe')}
         >
           <Icon name="lock" />
         </button>
@@ -79,8 +88,14 @@ function AccountUsage({
   account: AdminAccount;
   usage: AdminUsage | undefined;
 }) {
-  let content = <span className="muted">Calcul de l'espace…</span>;
-  if (usage?.failed === true) content = <span className="muted">Calcul indisponible</span>;
+  useLanguage();
+  let content = (
+    <span className="muted">{translate('Calculating usage…', "Calcul de l'espace…")}</span>
+  );
+  if (usage?.failed === true)
+    content = (
+      <span className="muted">{translate('Usage unavailable', 'Calcul indisponible')}</span>
+    );
   let full = false;
   if (usage !== undefined && usage.used !== null) {
     const used = usage.used;
@@ -89,7 +104,10 @@ function AccountUsage({
       <StorageUsage
         used={used}
         quota={account.quota}
-        label={`Stockage utilisé par ${account.username}`}
+        label={translate(
+          `Storage used by ${account.username}`,
+          `Stockage utilisé par ${account.username}`,
+        )}
         trash={usage.trash ?? 0}
         transfers={usage.transfers ?? 0}
         sizeStatus={usage.size_status}

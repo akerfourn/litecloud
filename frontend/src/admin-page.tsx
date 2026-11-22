@@ -1,3 +1,4 @@
+import { translate, useLanguage, type Language } from './language';
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { Icon } from './icons';
@@ -9,8 +10,20 @@ import { AdminPreviewSettings } from './admin-preview-settings';
 import { RefreshButton } from './refresh-button';
 import { AdminAccountLinks } from './admin-account-links';
 import type { AccountLinkAction } from './account-links';
+import { AdminLanguageSettings } from './admin-language-settings';
 
-export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => void }) {
+interface AdminPageProps {
+  onQuotaChanged: () => void;
+  defaultLanguage: Language;
+  onDefaultLanguageChanged: (language: Language) => void;
+}
+
+export default function AdminPage({
+  onQuotaChanged,
+  defaultLanguage,
+  onDefaultLanguageChanged,
+}: AdminPageProps) {
+  useLanguage();
   const { accounts, usage, loading, refreshing, error, refresh, updateQuota } = useAdminAccounts();
   const [editing, setEditing] = useState<AdminAccount | null>(null);
   const [message, setMessage] = useState('');
@@ -36,20 +49,25 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
   }
   function saved(username: string, quota: number) {
     updateQuota(username, quota);
-    setMessage(`Quota de ${username} enregistré.`);
+    setMessage(translate(`Quota saved for ${username}.`, `Quota de ${username} enregistré.`));
     onQuotaChanged();
   }
 
-  let content: ComponentChildren = <p role="status">Chargement des comptes…</p>;
+  let content: ComponentChildren = (
+    <p role="status">{translate('Loading accounts…', 'Chargement des comptes…')}</p>
+  );
   if (!loading && (error === '' || accounts.length > 0)) {
     content = (
       <div className="card admin-accounts">
-        <table className="admin-users-table" aria-label="Utilisateurs du serveur">
+        <table
+          className="admin-users-table"
+          aria-label={translate('Server users', 'Utilisateurs du serveur')}
+        >
           <thead>
             <tr>
-              <th scope="col">Compte</th>
-              <th scope="col">Accès</th>
-              <th scope="col">Stockage utilisé</th>
+              <th scope="col">{translate('Account', 'Compte')}</th>
+              <th scope="col">{translate('Access', 'Accès')}</th>
+              <th scope="col">{translate('Storage used', 'Stockage utilisé')}</th>
               <th scope="col">
                 <span className="sr-only">Actions</span>
               </th>
@@ -102,43 +120,54 @@ export default function AdminPage({ onQuotaChanged }: { onQuotaChanged: () => vo
     <section className="admin-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">VOTRE SERVEUR, VOS RÈGLES</p>
+          <p className="eyebrow">
+            {translate('YOUR SERVER, YOUR SETTINGS', 'VOTRE SERVEUR, VOS RÈGLES')}
+          </p>
           <h1>Administration</h1>
         </div>
         <div className="admin-heading-actions">
           <span className="admin-access">
             <Icon name="shield" />
-            Accès protégé par 2FA
+            {translate('Access protected by 2FA', 'Accès protégé par 2FA')}
           </span>
           <button className="primary" onClick={invite}>
             <Icon name="plus" />
-            Inviter une personne
+            {translate('Invite a user', 'Inviter une personne')}
           </button>
         </div>
       </div>
       <div className="admin-toolbar">
         <div>
           <h2>
-            Utilisateurs <span className="admin-count">{accounts.length}</span>
+            {translate('Users ', 'Utilisateurs ')}
+            <span className="admin-count">{accounts.length}</span>
           </h2>
-          <p className="muted">Les comptes et l'espace de votre cloud.</p>
+          <p className="muted">
+            {translate(
+              'Manage accounts and storage on this server.',
+              "Les comptes et l'espace de votre cloud.",
+            )}
+          </p>
         </div>
         <RefreshButton
           loading={refreshing}
           onRefresh={refreshAll}
-          label="Actualiser les utilisateurs"
+          label={translate('Refresh users', 'Actualiser les utilisateurs')}
         />
       </div>
       {feedback}
       {loadError}
       {content}
       <p className="muted admin-explanation">
-        L'espace utilisé inclut la corbeille et les transferts en préparation. Une baisse de quota
-        conserve les fichiers existants.
+        {translate(
+          'Usage includes trash and transfers in progress. Reducing a quota preserves existing files.',
+          "L'espace utilisé inclut la corbeille et les transferts en préparation. Une baisse de quota conserve les fichiers existants.",
+        )}
       </p>
       {dialog}
       <AdminAccountLinks action={linkAction} onAction={setLinkAction} revision={linksRevision} />
       <AdminPreviewSettings />
+      <AdminLanguageSettings defaultLanguage={defaultLanguage} onSaved={onDefaultLanguageChanged} />
     </section>
   );
 }

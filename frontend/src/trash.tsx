@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useState } from 'preact/hooks';
 import type { TrashEntry } from './api';
 import { Icon } from './icons';
@@ -7,6 +8,7 @@ import { TrashPurgeDialog } from './trash-purge-dialog';
 import { useTrash } from './use-trash';
 
 export function Trash({ onChanged }: { onChanged: () => void }) {
+  useLanguage();
   const trash = useTrash(onChanged);
   const [purgeTargets, setPurgeTargets] = useState<readonly TrashEntry[] | null>(null);
   const busy = trash.progress !== null;
@@ -44,15 +46,20 @@ export function Trash({ onChanged }: { onChanged: () => void }) {
       <span className="empty-art">
         <Icon name="trash" />
       </span>
-      <h2>Rien à récupérer pour le moment.</h2>
-      <p>Les fichiers supprimés vous attendront ici.</p>
+      <h2>{translate('The trash is empty.', 'Rien à récupérer pour le moment.')}</h2>
+      <p>
+        {translate(
+          'Deleted files will appear here.',
+          'Les fichiers supprimés vous attendront ici.',
+        )}
+      </p>
     </div>
   );
   if (trash.loading)
     content = (
       <div className="empty-state" role="status">
         <span className="spinner" />
-        <p>Ouverture de la corbeille…</p>
+        <p>{translate('Opening trash…', 'Ouverture de la corbeille…')}</p>
       </div>
     );
   else if (trash.error !== '' && trash.entries.length === 0) content = <></>;
@@ -86,13 +93,15 @@ export function Trash({ onChanged }: { onChanged: () => void }) {
     <section className="trash-panel">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Récupérer un fichier</p>
-          <h1>Corbeille</h1>
+          <p className="eyebrow">{translate('Recover files', 'Récupérer un fichier')}</p>
+          <h1>{translate('Trash', 'Corbeille')}</h1>
         </div>
       </div>
       <p className="muted">
-        Les fichiers supprimés et les anciennes versions remplacées restent ici. Ils comptent dans
-        votre quota. Une restauration n'écrase jamais un fichier existant.
+        {translate(
+          'Deleted files and replaced versions count against your quota. Restoring an item requires a free destination.',
+          "Les fichiers supprimés et les anciennes versions remplacées restent ici. Ils comptent dans votre quota. Une restauration n'écrase jamais un fichier existant.",
+        )}
       </p>
       {errorContent}
       <TrashFeedback progress={trash.progress} result={trash.result} />

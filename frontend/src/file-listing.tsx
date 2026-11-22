@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useState } from 'preact/hooks';
 import type { FileEntry } from './api';
 import { FileCard, type FileItemProps } from './file-card';
@@ -23,6 +24,7 @@ export function FileListing({
   onUpload,
   ...actions
 }: ListingProps) {
+  useLanguage();
   const [limit, setLimit] = useState(100);
   useEffect(() => setLimit(100), [entries]);
   function more() {
@@ -32,27 +34,35 @@ export function FileListing({
     return (
       <div className="empty-state" role="status">
         <span className="spinner" />
-        <h2>Un instant, on ouvre le dossier…</h2>
+        <h2>{translate('Opening folder…', 'Un instant, on ouvre le dossier…')}</h2>
       </div>
     );
   if (entries.length === 0) {
-    let title = 'Un nouvel espace à remplir.';
-    let description =
-      'Vos photos, vos documents, vos idées. Déposez ici ce que vous souhaitez garder.';
+    let title = translate('This folder is empty.', 'Un nouvel espace à remplir.');
+    let description = translate(
+      'Drag files here to upload them.',
+      'Vos photos, vos documents, vos idées. Déposez ici ce que vous souhaitez garder.',
+    );
     let action = (
       <button className="primary" onClick={onUpload}>
         <Icon name="upload" />
-        Ajouter mes premiers fichiers
+        {translate('Add files', 'Ajouter mes premiers fichiers')}
       </button>
     );
     if (hasFilter) {
-      title = 'Rien par ici pour le moment.';
-      description = 'Essayez un autre nom ou une autre catégorie dans ce dossier.';
+      title = translate('No matching files.', 'Rien par ici pour le moment.');
+      description = translate(
+        'Try another name or category in this folder.',
+        'Essayez un autre nom ou une autre catégorie dans ce dossier.',
+      );
       action = <></>;
     }
     if (hasError) {
-      title = "Le dossier n'a pas pu être chargé.";
-      description = 'Vous pouvez réessayer avec le bouton Actualiser.';
+      title = translate('The folder could not be loaded.', "Le dossier n'a pas pu être chargé.");
+      description = translate(
+        'Use Refresh to try again.',
+        'Vous pouvez réessayer avec le bouton Actualiser.',
+      );
       action = <></>;
     }
     return (
@@ -80,9 +90,9 @@ export function FileListing({
         <table>
           <thead>
             <tr>
-              <th>Nom</th>
-              <th>Taille</th>
-              <th className="file-date">Dernière modification</th>
+              <th>{translate('Name', 'Nom')}</th>
+              <th>{translate('Size', 'Taille')}</th>
+              <th className="file-date">{translate('Last modified', 'Dernière modification')}</th>
               <th>
                 <span className="sr-only">Actions</span>
               </th>
@@ -100,7 +110,8 @@ export function FileListing({
   if (shown.length < entries.length)
     next = (
       <button onClick={more}>
-        Afficher la suite <Icon name="plus" />
+        {translate('Show more ', 'Afficher la suite ')}
+        <Icon name="plus" />
       </button>
     );
   return (
@@ -108,7 +119,10 @@ export function FileListing({
       {content}
       <div className="listing-footer">
         <span>
-          {shown.length} sur {entries.length} éléments
+          {shown.length}
+          {translate(' of ', ' sur ')}
+          {entries.length}
+          {translate(' items', ' éléments')}
         </span>
         {next}
       </div>

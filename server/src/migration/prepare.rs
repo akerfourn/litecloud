@@ -19,7 +19,7 @@ pub struct PrepareRequest {
     pub source: PathBuf,
     pub accounts: PathBuf,
     pub destination: PathBuf,
-    /// Plafond explicite pour les comptes dont le quota Nextcloud est illimité ou absent.
+    /// Limit for Nextcloud accounts without a finite quota.
     #[arg(long)]
     pub fallback_quota_gib: Option<u64>,
     #[arg(long)]
@@ -67,7 +67,7 @@ pub(super) fn run(request: PrepareRequest) -> Result<Report> {
         if let Some(reason) = missing_files(&root, &account.uid)? {
             preparation.skipped.push(SkippedAccount {
                 source_user: account.uid.clone(),
-                reason: reason.to_owned(),
+                reason: crate::language::localized(reason).to_owned(),
             });
             continue;
         }

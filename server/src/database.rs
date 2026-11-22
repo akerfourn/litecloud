@@ -10,6 +10,8 @@ use tokio::sync::Semaphore;
 
 use crate::error::{AppError, Result};
 
+pub(crate) const SCHEMA_VERSION: i64 = 9;
+
 #[derive(Clone)]
 pub struct Database {
     connection: Arc<Mutex<Connection>>,
@@ -143,7 +145,7 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/001_initial.sql"))?;
         transaction.commit()?;
-    } else if version > 8 {
+    } else if version > SCHEMA_VERSION {
         return Err(AppError::bad_request(
             "Version de base SQLite non prise en charge.",
         ));
@@ -181,6 +183,11 @@ pub fn open_connection(path: &Path) -> Result<Connection> {
     if version < 8 {
         let transaction = connection.transaction()?;
         transaction.execute_batch(include_str!("../migrations/008_public_shares.sql"))?;
+        transaction.commit()?;
+    }
+    if version < 9 {
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(include_str!("../migrations/009_languages.sql"))?;
         transaction.commit()?;
     }
     // Opening storage removes abandoned temporary uploads before the worker starts.

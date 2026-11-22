@@ -1,6 +1,8 @@
+import { getLanguage, isLanguage, locale, translate, type Language } from './language';
 export interface ServerInfo {
   name: string;
   version: string;
+  default_language: Language;
 }
 
 export interface User {
@@ -10,6 +12,7 @@ export interface User {
   is_admin: boolean;
   two_factor_enabled: boolean;
   can_admin: boolean;
+  preferred_language: Language | null;
 }
 
 export interface LoginChallenge {
@@ -75,8 +78,12 @@ export function formString(data: FormData, name: string): string {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof HttpError) return error.message;
-  if (error instanceof Error && error.name === 'AbortError') return 'Opération annulée.';
-  return 'Le serveur est indisponible ou la connexion a été interrompue.';
+  if (error instanceof Error && error.name === 'AbortError')
+    return translate('Operation cancelled.', 'Opération annulée.');
+  return translate(
+    'The server is unavailable or the connection was interrupted.',
+    'Le serveur est indisponible ou la connexion a été interrompue.',
+  );
 }
 
 export function responseError(payload: unknown, status: number): string {
@@ -87,12 +94,16 @@ export function responseError(payload: unknown, status: number): string {
     typeof payload.error === 'string'
   )
     return payload.error;
-  return `L'opération a échoué (HTTP ${status}).`;
+  return translate(
+    `The operation failed (HTTP ${status}).`,
+    `L'opération a échoué (HTTP ${status}).`,
+  );
 }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json');
+  headers.set('Accept-Language', getLanguage());
   if (options.body !== undefined) headers.set('Content-Type', 'application/json');
   if (options.method !== undefined && options.method !== 'GET')
     headers.set('X-LiteCloud-Request', '1');
@@ -113,13 +124,23 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     try {
       payload = JSON.parse(body) as unknown;
     } catch {
-      if (response.ok) throw new HttpError(502, 'La réponse du serveur est illisible.');
+      if (response.ok)
+        throw new HttpError(
+          502,
+          translate(
+            'The server response could not be read.',
+            'La réponse du serveur est illisible.',
+          ),
+        );
     }
   }
   if (!response.ok) throw new HttpError(response.status, responseError(payload, response.status));
   if (body === '') {
     if (options.method === undefined || options.method === 'GET')
-      throw new HttpError(502, 'La réponse du serveur est vide.');
+      throw new HttpError(
+        502,
+        translate('The server returned an empty response.', 'La réponse du serveur est vide.'),
+      );
     return undefined as T;
   }
   return payload as T;
@@ -135,16 +156,24 @@ export function joinPath(parent: string, name: string): string {
 }
 
 export function formatSize(size: number): string {
-  const units = ['o', 'Kio', 'Mio', 'Gio', 'Tio'];
+  const units = [
+    translate('B', 'o'),
+    translate('KiB', 'Kio'),
+    translate('MiB', 'Mio'),
+    translate('GiB', 'Gio'),
+    translate('TiB', 'Tio'),
+  ];
   let unit = 0;
   while (size >= 1024 && unit < units.length - 1) {
     size /= 1024;
     unit += 1;
   }
-  return `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(size)} ${units[unit] ?? 'o'}`;
+  return `${new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(size)} ${units[unit] ?? units[0]}`;
 }
 
-function isServerInfo(value: unknown): value is ServerInfo {
+function isServerInfo(value: unknown): value is Omit<ServerInfo, 'default_language'> & {
+  default_language?: unknown;
+} {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -164,13 +193,21 @@ export async function fetchServerInfo(signal: AbortSignal): Promise<ServerInfo> 
   });
 
   if (!response.ok) {
-    throw new Error(`Le serveur a retourné une erreur HTTP ${response.status}.`);
+    throw new Error(
+      translate(
+        `The server returned HTTP ${response.status}.`,
+        `Le serveur a retourné une erreur HTTP ${response.status}.`,
+      ),
+    );
   }
 
   const payload: unknown = await response.json();
   if (!isServerInfo(payload)) {
-    throw new Error('La réponse du serveur est invalide.');
+    throw new Error(translate('Invalid server response.', 'La réponse du serveur est invalide.'));
   }
 
-  return payload;
+  return {
+    ...payload,
+    default_language: isLanguage(payload.default_language) ? payload.default_language : 'en',
+  };
 }

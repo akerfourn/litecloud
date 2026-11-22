@@ -13,6 +13,7 @@ use zeroize::Zeroizing;
 use crate::{
     database::User,
     error::{AppError, Result},
+    language::Language,
     security::{digest, hash_password, verify_password},
     state::AppState,
 };
@@ -266,6 +267,7 @@ pub struct SessionUser {
     is_admin: bool,
     two_factor_enabled: bool,
     can_admin: bool,
+    preferred_language: Option<Language>,
 }
 
 pub async fn session_user(state: &AppState, identity: &Identity) -> Result<SessionUser> {
@@ -273,22 +275,27 @@ pub async fn session_user(state: &AppState, identity: &Identity) -> Result<Sessi
     state
         .db
         .call(move |db| {
-            let (is_admin, enabled, verified): (bool, bool, bool) = db
+            let (is_admin, enabled, verified, preference): (bool, bool, bool, Option<String>) = db
                 .query_row(
                     "SELECT u.is_admin,
-                     EXISTS(SELECT 1 FROM totp_credentials WHERE user_id = u.id), s.mfa_verified
+                     EXISTS(SELECT 1 FROM totp_credentials WHERE user_id = u.id), s.mfa_verified,
+                     u.preferred_language
                      FROM users u JOIN sessions s ON s.user_id = u.id
                      WHERE u.id = ?1 AND s.token_hash = ?2",
                     params![identity.user.id, identity.session],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()?
                 .ok_or_else(AppError::unauthorized)?;
+            let preferred_language = preference
+                .map(|code| Language::from_code(&code).ok_or_else(AppError::internal))
+                .transpose()?;
             Ok(SessionUser {
                 user: identity.user,
                 is_admin,
                 two_factor_enabled: enabled,
                 can_admin: is_admin && enabled && verified,
+                preferred_language,
             })
         })
         .await

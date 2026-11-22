@@ -1,5 +1,6 @@
+import { setAccountLanguage, translate, useLanguage, type Language } from './language';
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState, useErrorBoundary } from 'preact/hooks';
+import { useEffect, useState, useErrorBoundary, useLayoutEffect } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import { api, errorMessage, HttpError, post, type User } from './api';
 import { FileBrowser } from './file-browser';
@@ -13,6 +14,9 @@ import { ThemeButton, Workspace, type WorkspaceView } from './workspace';
 import { TransferPanel } from './transfer-panel';
 import { PreviewSettingsProvider } from './preview-settings';
 import { accessToken } from './account-links';
+import { BrowserLanguageSelect } from './language-select';
+import { AccountLanguageSelect } from './account-language-select';
+import { useServerInfo } from './server-info';
 
 const AdminPage = lazy(() => import('./admin-page'));
 const ProfilePage = lazy(() => import('./profile-page'));
@@ -38,17 +42,31 @@ interface ThemeProps {
   onTheme: () => void;
 }
 
-function PublicShell({ children, dark, onTheme }: ThemeProps & { children: ComponentChildren }) {
+function PublicShell({
+  children,
+  dark,
+  onTheme,
+  languageControl,
+}: ThemeProps & { children: ComponentChildren; languageControl: ComponentChildren }) {
+  useLanguage();
   return (
     <div className="public-shell">
       <header>
-        <a href="/" aria-label="LiteCloud, accueil">
+        <a href="/" aria-label={translate('LiteCloud home', 'LiteCloud, accueil')}>
           <Brand />
         </a>
-        <ThemeButton dark={dark} onToggle={onTheme} />
+        <div className="account-tools">
+          {languageControl}
+          <ThemeButton dark={dark} onToggle={onTheme} />
+        </div>
       </header>
       <main>{children}</main>
-      <footer>Votre petit cloud personnel. Fait pour l'essentiel.</footer>
+      <footer>
+        {translate(
+          'A lightweight personal file server.',
+          "Votre petit cloud personnel. Fait pour l'essentiel.",
+        )}
+      </footer>
     </div>
   );
 }
@@ -57,9 +75,18 @@ function Home({
   user,
   onSignedOut,
   onUserChanged,
+  languageControl,
+  serverInfo,
   dark,
   onTheme,
-}: ThemeProps & { user: User; onSignedOut: () => void; onUserChanged: (user: User) => void }) {
+}: ThemeProps & {
+  user: User;
+  onSignedOut: () => void;
+  onUserChanged: (user: User) => void;
+  languageControl: ComponentChildren;
+  serverInfo: ReturnType<typeof useServerInfo>;
+}) {
+  useLanguage();
   const [view, setView] = useState<WorkspaceView>(() => {
     if (location.pathname === '/admin' && user.can_admin) return 'admin';
     if (location.pathname === '/profile') return 'profile';
@@ -124,20 +151,34 @@ function Home({
   if (view === 'trash') content = <Trash onChanged={changed} />;
   if (view === 'shares')
     content = (
-      <Suspense fallback={<p role="status">Chargement des partages…</p>}>
+      <Suspense
+        fallback={<p role="status">{translate('Loading shares…', 'Chargement des partages…')}</p>}
+      >
         <SharesPage />
       </Suspense>
     );
   if (view === 'profile')
     content = (
-      <Suspense fallback={<p role="status">Chargement du profil…</p>}>
+      <Suspense
+        fallback={<p role="status">{translate('Loading profile…', 'Chargement du profil…')}</p>}
+      >
         <ProfilePage user={user} onSessionChanged={refreshUser} onPasswordChanged={onSignedOut} />
       </Suspense>
     );
   if (view === 'admin' && user.can_admin)
     content = (
-      <Suspense fallback={<p role="status">Chargement de l'administration…</p>}>
-        <AdminPage onQuotaChanged={changed} />
+      <Suspense
+        fallback={
+          <p role="status">
+            {translate('Loading administration…', "Chargement de l'administration…")}
+          </p>
+        }
+      >
+        <AdminPage
+          onQuotaChanged={changed}
+          defaultLanguage={serverInfo.defaultLanguage}
+          onDefaultLanguageChanged={serverInfo.updateDefaultLanguage}
+        />
       </Suspense>
     );
   let errorContent = null;
@@ -157,6 +198,8 @@ function Home({
         onTheme={onTheme}
         onView={navigate}
         onLogout={signOut}
+        languageControl={languageControl}
+        version={serverInfo.version}
       >
         {errorContent}
         {content}
@@ -172,6 +215,8 @@ function Home({
 }
 
 function Application({ dark, onTheme }: ThemeProps) {
+  useLanguage();
+  const serverInfo = useServerInfo();
   const [access, setAccess] = useState(readPublicAccess);
   useEffect(() => {
     function receiveAccessLink() {
@@ -183,6 +228,9 @@ function Application({ dark, onTheme }: ThemeProps) {
     return () => window.removeEventListener('hashchange', receiveAccessLink);
   }, []);
   const [user, setUser] = useState<User | null>(null);
+  useLayoutEffect(() => {
+    setAccountLanguage(user === null ? undefined : (user.preferred_language ?? null));
+  }, [user]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [flow, setFlow] = useState(() => new URLSearchParams(location.hash.slice(1)).get('flow'));
@@ -220,22 +268,41 @@ function Application({ dark, onTheme }: ThemeProps) {
   function dismissFlow() {
     setFlow(null);
   }
+  function saveAccountLanguage(language: Language | null) {
+    setUser((current) => {
+      if (current === null || current.id !== user?.id) return current;
+      return { ...current, preferred_language: language };
+    });
+  }
+  let languageControl = <BrowserLanguageSelect defaultLanguage={serverInfo.defaultLanguage} />;
+  if (user !== null)
+    languageControl = (
+      <AccountLanguageSelect
+        preference={user.preferred_language ?? null}
+        defaultLanguage={serverInfo.defaultLanguage}
+        onSaved={saveAccountLanguage}
+      />
+    );
   let content = <Login onLogin={signedIn} />;
-  if (access !== null) {
+  if (serverInfo.version === undefined || (access === null && loading))
+    content = (
+      <div className="boot-state" role="status">
+        <span className="spinner" />
+        <p>{translate('Opening your workspace…', 'Ouverture de votre espace…')}</p>
+      </div>
+    );
+  else if (access !== null) {
     let destination = (
       <AccountAccess key={`account:${access.token ?? 'invalid'}`} token={access.token} />
     );
     if (access.kind === 'share')
       destination = <PublicShare key={`share:${access.token ?? 'invalid'}`} token={access.token} />;
-    content = <Suspense fallback={<p role="status">Ouverture du lien…</p>}>{destination}</Suspense>;
-  } else if (loading)
     content = (
-      <div className="boot-state" role="status">
-        <span className="spinner" />
-        <p>Ouverture de votre espace…</p>
-      </div>
+      <Suspense fallback={<p role="status">{translate('Opening link…', 'Ouverture du lien…')}</p>}>
+        {destination}
+      </Suspense>
     );
-  else if (user !== null && flow !== null)
+  } else if (user !== null && flow !== null)
     content = <Approval flow={flow} username={user.username} onCancel={dismissFlow} />;
   else if (user !== null)
     return (
@@ -243,6 +310,8 @@ function Application({ dark, onTheme }: ThemeProps) {
         user={user}
         onSignedOut={signedOut}
         onUserChanged={setUser}
+        languageControl={languageControl}
+        serverInfo={serverInfo}
         dark={dark}
         onTheme={onTheme}
       />
@@ -255,7 +324,7 @@ function Application({ dark, onTheme }: ThemeProps) {
       </p>
     );
   return (
-    <PublicShell dark={dark} onTheme={onTheme}>
+    <PublicShell dark={dark} onTheme={onTheme} languageControl={languageControl}>
       {errorContent}
       {content}
     </PublicShell>
@@ -263,15 +332,28 @@ function Application({ dark, onTheme }: ThemeProps) {
 }
 
 export function App() {
+  const language = useLanguage();
+  useLayoutEffect(() => {
+    document.documentElement.lang = language;
+  }, [language]);
   const error: unknown = useErrorBoundary()[0];
   const theme = useTheme();
   let content = <Application dark={theme.dark} onTheme={theme.toggle} />;
   if (error !== undefined)
     content = (
-      <PublicShell dark={theme.dark} onTheme={theme.toggle}>
+      <PublicShell
+        dark={theme.dark}
+        onTheme={theme.toggle}
+        languageControl={<BrowserLanguageSelect defaultLanguage="en" />}
+      >
         <section className="login-card card" role="alert">
-          <h1>L'interface a rencontré une erreur.</h1>
-          <p>Rechargez la page pour réessayer.</p>
+          <h1>
+            {translate(
+              'The interface encountered an error.',
+              "L'interface a rencontré une erreur.",
+            )}
+          </h1>
+          <p>{translate('Reload the page to try again.', 'Rechargez la page pour réessayer.')}</p>
         </section>
       </PublicShell>
     );

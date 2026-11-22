@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useState } from 'preact/hooks';
 import { textLanguage } from './text-languages';
 import type { HighlightToken } from './text-highlight';
@@ -6,6 +7,7 @@ import { Icon } from './icons';
 import { textPage, TEXT_PAGE_CHARACTERS } from './text-pages';
 
 function Tokens({ tokens }: { tokens: HighlightToken[] }) {
+  useLanguage();
   return (
     <>
       {tokens.map((token, index) => {
@@ -21,6 +23,7 @@ function Tokens({ tokens }: { tokens: HighlightToken[] }) {
 }
 
 export default function TextPreview({ name, text }: { name: string; text: string }) {
+  useLanguage();
   const [page, setPage] = useState(0);
   const [tokens, setTokens] = useState<HighlightToken[] | null>(null);
   const [notice, setNotice] = useState('');
@@ -36,18 +39,34 @@ export default function TextPreview({ name, text }: { name: string; text: string
     });
     const timeout = setTimeout(() => {
       worker.terminate();
-      setNotice('Coloration interrompue ; le texte reste disponible.');
+      setNotice(
+        translate(
+          'Highlighting stopped. The text is still available.',
+          'Coloration interrompue ; le texte reste disponible.',
+        ),
+      );
     }, 5000);
     worker.onmessage = (event: MessageEvent<HighlightResult>) => {
       clearTimeout(timeout);
       setTokens(event.data.tokens);
-      if (event.data.tokens === null) setNotice('Affichage en texte simple pour ce langage.');
+      if (event.data.tokens === null)
+        setNotice(
+          translate(
+            'Showing plain text for this language.',
+            'Affichage en texte simple pour ce langage.',
+          ),
+        );
       worker.terminate();
     };
     worker.onerror = () => {
       clearTimeout(timeout);
       worker.terminate();
-      setNotice('Coloration indisponible ; affichage en texte simple.');
+      setNotice(
+        translate(
+          'Highlighting unavailable. Showing plain text.',
+          'Coloration indisponible ; affichage en texte simple.',
+        ),
+      );
     };
     worker.postMessage({ text: part, language });
     return () => {
@@ -67,13 +86,22 @@ export default function TextPreview({ name, text }: { name: string; text: string
   if (count > 1)
     paging = (
       <div className="button-row">
-        <button onClick={previous} disabled={page === 0} aria-label="Partie précédente du texte">
+        <button
+          onClick={previous}
+          disabled={page === 0}
+          aria-label={translate('Previous text section', 'Partie précédente du texte')}
+        >
           <Icon name="chevron-left" />
         </button>
         <span>
-          Partie {page + 1} / {count}
+          {translate('Section ', 'Partie ')}
+          {page + 1} / {count}
         </span>
-        <button onClick={next} disabled={page + 1 >= count} aria-label="Partie suivante du texte">
+        <button
+          onClick={next}
+          disabled={page + 1 >= count}
+          aria-label={translate('Next text section', 'Partie suivante du texte')}
+        >
           <Icon name="chevron" />
         </button>
       </div>
@@ -81,9 +109,15 @@ export default function TextPreview({ name, text }: { name: string; text: string
   let feedback = null;
   if (notice !== '') feedback = <span role="status">{notice}</span>;
   return (
-    <section className="text-preview" aria-label="Contenu du fichier en lecture seule">
+    <section
+      className="text-preview"
+      aria-label={translate('Read-only file contents', 'Contenu du fichier en lecture seule')}
+    >
       <div className="text-toolbar">
-        <span>{language} · Lecture seule</span>
+        <span>
+          {language}
+          {translate(' · Read-only', ' · Lecture seule')}
+        </span>
         {paging}
         {feedback}
       </div>

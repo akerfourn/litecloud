@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { FileEntry } from './api';
 import { Icon } from './icons';
@@ -12,6 +13,7 @@ export default function PdfPreview({
   entry: FileEntry;
   source?: PreviewSource | undefined;
 }) {
+  useLanguage();
   const container = useRef<HTMLDivElement>(null);
   const pages = useRef<HTMLDivElement>(null);
   const session = useRef<PdfSession | null>(null);
@@ -32,7 +34,12 @@ export default function PdfPreview({
       }
       session.current = current;
       timeout = setTimeout(() => {
-        setError('Le PDF met trop de temps à répondre. Vous pouvez le télécharger ou réessayer.');
+        setError(
+          translate(
+            'The PDF took too long to load. Download it or try again.',
+            'Le PDF met trop de temps à répondre. Vous pouvez le télécharger ou réessayer.',
+          ),
+        );
         void current?.dispose();
       }, 120000);
       const document = await current.ready;
@@ -42,7 +49,10 @@ export default function PdfPreview({
     void load().catch((reason: unknown) => {
       clearTimeout(timeout);
       if (cancelled) return;
-      let message = 'Impossible d’afficher ce PDF. Vous pouvez le télécharger pour le consulter.';
+      let message = translate(
+        'This PDF could not be displayed. You can download it to view it.',
+        'Impossible d’afficher ce PDF. Vous pouvez le télécharger pour le consulter.',
+      );
       if (
         reason instanceof Error &&
         'status' in reason &&
@@ -51,9 +61,15 @@ export default function PdfPreview({
       )
         window.dispatchEvent(new Event('litecloud-session-expired'));
       if (reason instanceof Error && 'status' in reason && reason.status === 412)
-        message = 'Le fichier a changé. Actualisez le dossier avant de le rouvrir.';
+        message = translate(
+          'The file changed. Refresh the folder before reopening it.',
+          'Le fichier a changé. Actualisez le dossier avant de le rouvrir.',
+        );
       if (reason instanceof Error && reason.name === 'PasswordException')
-        message = 'Ce PDF est protégé par un mot de passe. Téléchargez-le pour l’ouvrir.';
+        message = translate(
+          'This PDF is password-protected. Download it to open it.',
+          'Ce PDF est protégé par un mot de passe. Téléchargez-le pour l’ouvrir.',
+        );
       setError(message);
     });
     return () => {
@@ -108,7 +124,7 @@ export default function PdfPreview({
   if (count === 0)
     feedback = (
       <p className="pdf-status" role="status">
-        Chargement du PDF…
+        {translate('Loading PDF…', 'Chargement du PDF…')}
       </p>
     );
   if (error !== '')
@@ -118,19 +134,19 @@ export default function PdfPreview({
       </p>
     );
   return (
-    <section className="pdf-preview" aria-label="Lecteur PDF">
+    <section className="pdf-preview" aria-label={translate('PDF viewer', 'Lecteur PDF')}>
       <div className="pdf-toolbar">
         <div className="button-row">
           <button
             className="icon-button"
             onClick={previous}
             disabled={page <= 1 || count === 0}
-            aria-label="Page précédente"
+            aria-label={translate('Previous page', 'Page précédente')}
           >
             <Icon name="chevron-left" />
           </button>
           <label className="pdf-page-number">
-            <span className="sr-only">Page du PDF</span>
+            <span className="sr-only">{translate('PDF page', 'Page du PDF')}</span>
             <input
               type="number"
               min="1"
@@ -145,7 +161,7 @@ export default function PdfPreview({
             className="icon-button"
             onClick={next}
             disabled={page >= count}
-            aria-label="Page suivante"
+            aria-label={translate('Next page', 'Page suivante')}
           >
             <Icon name="chevron" />
           </button>
@@ -155,18 +171,18 @@ export default function PdfPreview({
             className="icon-button"
             onClick={zoomOut}
             disabled={count === 0}
-            aria-label="Réduire le PDF"
+            aria-label={translate('Zoom out', 'Réduire le PDF')}
           >
             <Icon name="minus" />
           </button>
           <button onClick={fit} disabled={count === 0}>
-            Largeur
+            {translate('Fit width', 'Largeur')}
           </button>
           <button
             className="icon-button"
             onClick={zoomIn}
             disabled={count === 0}
-            aria-label="Agrandir le PDF"
+            aria-label={translate('Zoom in', 'Agrandir le PDF')}
           >
             <Icon name="plus" />
           </button>
@@ -175,14 +191,14 @@ export default function PdfPreview({
           <input
             value={query}
             onInput={changeQuery}
-            placeholder="Rechercher dans le PDF"
-            aria-label="Rechercher dans le PDF"
+            placeholder={translate('Search the PDF', 'Rechercher dans le PDF')}
+            aria-label={translate('Search the PDF', 'Rechercher dans le PDF')}
           />
           <button
             type="submit"
             className="icon-button"
             disabled={count === 0 || query === ''}
-            aria-label="Rechercher"
+            aria-label={translate('Search', 'Rechercher')}
           >
             <Icon name="search" />
           </button>

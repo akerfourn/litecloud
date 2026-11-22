@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, formString, type FileEntry } from './api';
 import { Icon } from './icons';
@@ -14,6 +15,7 @@ export function ShareEditDialog({
   onClose: () => void;
   onSaved: (share: ShareLink) => void;
 }) {
+  useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
   const [protectedLink, setProtectedLink] = useState(share?.password_protected ?? false);
@@ -50,7 +52,7 @@ export function ShareEditDialog({
     if (!protectedLink) body.password = '';
     else if (formString(data, 'password') !== '') body.password = formString(data, 'password');
     else if (share?.password_protected !== true) {
-      setError('Choisissez un mot de passe.');
+      setError(translate('Choose a password.', 'Choisissez un mot de passe.'));
       return;
     }
     if (share === null) {
@@ -78,21 +80,27 @@ export function ShareEditDialog({
       setBusy(false);
     }
   }
-  let title = 'Créer un lien public';
-  let submitLabel = 'Créer le lien';
+  let title = translate('Create a public link', 'Créer un lien public');
+  let submitLabel = translate('Create link', 'Créer le lien');
   if (share !== null) {
-    title = 'Modifier le partage';
-    submitLabel = 'Enregistrer';
+    title = translate('Edit share', 'Modifier le partage');
+    submitLabel = translate('Save', 'Enregistrer');
   }
-  if (busy) submitLabel = 'Enregistrement…';
+  if (busy) submitLabel = translate('Saving…', 'Enregistrement…');
   let password = null;
   if (protectedLink) {
-    let hint = 'Au moins 8 caractères. Transmettez-le séparément du lien.';
+    let hint = translate(
+      'At least 8 characters. Send it separately from the link.',
+      'Au moins 8 caractères. Transmettez-le séparément du lien.',
+    );
     if (share?.password_protected === true)
-      hint = 'Laissez vide pour conserver le mot de passe actuel.';
+      hint = translate(
+        'Leave empty to keep the current password.',
+        'Laissez vide pour conserver le mot de passe actuel.',
+      );
     password = (
       <label>
-        Mot de passe
+        {translate('Password', 'Mot de passe')}
         <input
           name="password"
           type="password"
@@ -131,7 +139,10 @@ export function ShareEditDialog({
           </div>
         </div>
         <p className="hint">
-          Le destinataire pourra consulter et télécharger ce fichier, sans le modifier.
+          {translate(
+            'The recipient can view and download this file.',
+            'Le destinataire pourra consulter et télécharger ce fichier, sans le modifier.',
+          )}
         </p>
         <label className="share-password-choice">
           <input
@@ -140,12 +151,12 @@ export function ShareEditDialog({
             onChange={togglePassword}
             disabled={busy}
           />
-          Protéger par mot de passe
+          {translate('Require a password', 'Protéger par mot de passe')}
         </label>
         {password}
         <div className="share-date-fields">
           <label>
-            Accessible à partir du
+            {translate('Available from', 'Accessible à partir du')}
             <input
               type="datetime-local"
               name="starts_at"
@@ -155,7 +166,7 @@ export function ShareEditDialog({
             />
           </label>
           <label>
-            Accessible jusqu'au
+            {translate('Available until', "Accessible jusqu'au")}
             <input
               type="datetime-local"
               name="expires_at"
@@ -166,14 +177,20 @@ export function ShareEditDialog({
           </label>
         </div>
         <p className="hint">
-          Dates facultatives, dans votre fuseau horaire (
-          {Intl.DateTimeFormat().resolvedOptions().timeZone}). Un champ vide ne pose aucune limite
-          de ce côté.
+          {translate(
+            'Optional dates in your time zone (',
+            'Dates facultatives, dans votre fuseau horaire (',
+          )}
+          {Intl.DateTimeFormat().resolvedOptions().timeZone}
+          {translate(
+            '). Leave either field empty to omit that limit.',
+            '). Un champ vide ne pose aucune limite de ce côté.',
+          )}
         </p>
         {feedback}
         <div className="button-row">
           <button type="button" onClick={onClose} disabled={busy}>
-            Annuler
+            {translate('Cancel', 'Annuler')}
           </button>
           <button className="primary" type="submit" disabled={busy}>
             {submitLabel}

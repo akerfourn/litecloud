@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from './icons';
 
@@ -9,6 +10,7 @@ interface RefreshButtonProps {
 }
 
 export function RefreshButton({ loading, label, onRefresh, compact = false }: RefreshButtonProps) {
+  useLanguage();
   const [feedback, setFeedback] = useState(loading);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   function indicateRefresh() {
@@ -26,7 +28,7 @@ export function RefreshButton({ loading, label, onRefresh, compact = false }: Re
   }
   const active = loading || feedback;
   let className = 'refresh-button';
-  let caption = <span>Actualiser</span>;
+  let caption = <span>{translate('Refresh', 'Actualiser')}</span>;
   let status = '';
   let title = label;
   if (compact) {
@@ -34,7 +36,7 @@ export function RefreshButton({ loading, label, onRefresh, compact = false }: Re
     caption = <></>;
   }
   if (active) {
-    status = 'Actualisation en cours…';
+    status = translate('Refreshing…', 'Actualisation en cours…');
     title = status;
   }
   return (

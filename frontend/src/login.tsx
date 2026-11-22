@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useState } from 'preact/hooks';
 import { errorMessage, formString, post, type User, type LoginChallenge } from './api';
 import { CloudScene } from './cloud-scene';
@@ -5,6 +6,7 @@ import { Icon } from './icons';
 import { SecondFactorLogin } from './second-factor-login';
 
 export function Login({ onLogin }: { onLogin: (user: User) => void }) {
+  useLanguage();
   const [busy, setBusy] = useState(false);
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
@@ -49,10 +51,10 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
     maxLength: 1024,
   } as const;
   let passwordField = <input type="password" {...passwordProps} />;
-  let passwordLabel = 'Afficher';
+  let passwordLabel = translate('Show', 'Afficher');
   if (visible) {
     passwordField = <input type="text" {...passwordProps} />;
-    passwordLabel = 'Masquer';
+    passwordLabel = translate('Hide', 'Masquer');
   }
   let errorContent = null;
   if (error !== '')
@@ -61,39 +63,47 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
         {error}
       </p>
     );
-  let label = 'Entrer dans mon cloud';
-  if (busy) label = 'Connexion en cours…';
+  let label = translate('Sign in', 'Entrer dans mon cloud');
+  if (busy) label = translate('Signing in…', 'Connexion en cours…');
   if (challenge !== null)
     return <SecondFactorLogin challenge={challenge} onLogin={onLogin} onBack={back} />;
   return (
     <div className="login-layout">
       <section className="login-story">
-        <span className="eyebrow">UN PETIT CLOUD, RIEN QU'À VOUS</span>
+        <span className="eyebrow">
+          {translate('YOUR PERSONAL CLOUD', "UN PETIT CLOUD, RIEN QU'À VOUS")}
+        </span>
         <h1>
-          Les choses
+          {translate('Keep the', 'Les choses')}
           <br />
-          qui comptent,
+          {translate('files you need', 'qui comptent,')}
           <br />
-          <em>bien chez vous.</em>
+          <em>{translate('close at hand.', 'bien chez vous.')}</em>
         </h1>
         <p>
-          Les photos qui font sourire. Les projets qui avancent.
+          {translate(
+            'Store your photos, documents, and projects.',
+            'Les photos qui font sourire. Les projets qui avancent.',
+          )}
           <br />
-          Un espace à vous pour garder votre quotidien.
+          {translate(
+            'Access them from your own server.',
+            'Un espace à vous pour garder votre quotidien.',
+          )}
         </p>
         <CloudScene />
         <div className="login-promise">
           <span>
             <Icon name="folder" />
-            Bien rangé.
+            {translate('Organized.', 'Bien rangé.')}
           </span>
           <span>
             <Icon name="cloud" />
-            Toujours à portée.
+            {translate('Within reach.', 'Toujours à portée.')}
           </span>
           <span>
             <Icon name="shield" />
-            Tout personnel.
+            {translate('Personal.', 'Tout personnel.')}
           </span>
         </div>
       </section>
@@ -102,15 +112,18 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
           <Icon name="cloud" />
         </span>
         <h2>
-          Bon retour<span className="heading-dot">.</span>
+          {translate('Welcome back', 'Bon retour')}
+          <span className="heading-dot">.</span>
         </h2>
-        <p className="muted">Votre espace vous attend.</p>
+        <p className="muted">
+          {translate('Sign in to your workspace.', 'Votre espace vous attend.')}
+        </p>
         <form onSubmit={submit}>
           <label>
-            Votre identifiant
+            {translate('Username', 'Votre identifiant')}
             <input
               name="username"
-              placeholder="Ex. camille"
+              placeholder={translate('e.g. camille', 'Ex. camille')}
               autoComplete="username"
               required
               maxLength={64}
@@ -119,7 +132,7 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
             />
           </label>
           <label>
-            Votre mot de passe
+            {translate('Password', 'Votre mot de passe')}
             <span className="password-field">
               {passwordField}
               <button type="button" onClick={togglePassword} aria-pressed={visible}>
@@ -135,10 +148,13 @@ export function Login({ onLogin }: { onLogin: (user: User) => void }) {
         </form>
         <p className="login-help">
           <Icon name="lock" />
-          Un accès personnel, un espace à vous.
+          {translate('Access your personal workspace.', 'Un accès personnel, un espace à vous.')}
         </p>
         <p className="login-admin">
-          Besoin d'un accès ? Contactez l'administrateur de votre LiteCloud.
+          {translate(
+            'Need access? Contact your LiteCloud administrator.',
+            "Besoin d'un accès ? Contactez l'administrateur de votre LiteCloud.",
+          )}
         </p>
       </section>
     </div>

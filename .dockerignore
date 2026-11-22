@@ -28,6 +28,8 @@
 !deploy/**
 !docs/
 !docs/*.md
+!docs/fr/
+!docs/fr/*.md
 !docs/third-party-mfa-licenses.txt
 !docs/third-party-preview-licenses.txt
 !docs/third-party-share-licenses.txt

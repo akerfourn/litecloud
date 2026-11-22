@@ -56,6 +56,14 @@ pub fn app(state: AppState) -> Router {
             axum::routing::patch(admin::quota),
         )
         .route("/v1/auth/me", get(auth::me))
+        .route(
+            "/v1/auth/language",
+            axum::routing::patch(crate::language_preferences::update_account),
+        )
+        .route(
+            "/v1/admin/language",
+            axum::routing::patch(crate::language_preferences::update_instance),
+        )
         .route("/v1/auth/logout", post(auth::logout))
         .route("/v1/auth/password", post(auth::change_password))
         .route("/v1/auth/tokens", get(auth::tokens).post(auth::new_token))
@@ -117,6 +125,7 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             security_headers,
         ))
+        .layer(middleware::from_fn(crate::language::request_language))
         .with_state(state)
 }
 
@@ -206,12 +215,18 @@ async fn health() -> Json<Health> {
 struct ServerInfo {
     name: &'static str,
     version: &'static str,
+    default_language: crate::language::Language,
 }
-async fn server_info() -> Json<ServerInfo> {
-    Json(ServerInfo {
+async fn server_info(State(state): State<AppState>) -> crate::error::Result<Json<ServerInfo>> {
+    let default_language = state
+        .db
+        .call(|db| crate::language_preferences::default_language(db))
+        .await?;
+    Ok(Json(ServerInfo {
         name: "LiteCloud",
         version: env!("CARGO_PKG_VERSION"),
-    })
+        default_language,
+    }))
 }
 
 async fn not_found() -> Response {

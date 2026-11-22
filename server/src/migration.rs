@@ -251,10 +251,15 @@ fn inspect(source: &Path, map: &Path) -> Result<Report> {
             &mut |_, _| Ok(()),
         )
         .inspect_err(|_| {
-            eprintln!(
-                "Inventaire interrompu pour le compte Nextcloud {:?}.",
-                account.source_user
-            );
+            let username = &account.source_user;
+            match crate::language::Language::current() {
+                crate::language::Language::En => {
+                    eprintln!("Inventory interrupted for Nextcloud account {username:?}.");
+                }
+                crate::language::Language::Fr => {
+                    eprintln!("Inventaire interrompu pour le compte Nextcloud {username:?}.");
+                }
+            }
         })?;
         let quota_exceeded = totals.bytes > account.quota;
         report.totals.files += totals.files;

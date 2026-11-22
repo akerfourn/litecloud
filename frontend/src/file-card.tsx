@@ -3,6 +3,7 @@ import { FileSymbol } from './file-symbol';
 import { sizeLabel, sizeTitle } from './folder-sizes';
 import { useFolderDrop, type FileDrag } from './use-file-move';
 import { FileShareBadge } from './file-share-badge';
+import { translate, useLanguage } from './language';
 
 export interface FileItemProps extends FileActionsProps {
   onOpen: (path: string) => void;
@@ -19,6 +20,7 @@ export function FileCard({
   onInspect,
   drag,
 }: FileItemProps) {
+  useLanguage();
   const target = useFolderDrop(entry.path, drag);
   function start(event: DragEvent) {
     drag.start(event, entry);
@@ -28,7 +30,7 @@ export function FileCard({
     else onInspect(entry);
   }
   let detail = sizeLabel(entry);
-  if (entry.is_directory) detail = `Dossier · ${detail}`;
+  if (entry.is_directory) detail = `${translate('Folder', 'Dossier')} · ${detail}`;
   let dropEvents = {};
   if (entry.is_directory) dropEvents = target.events;
   return (

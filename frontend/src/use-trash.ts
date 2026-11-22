@@ -1,3 +1,4 @@
+import { translate } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, type TrashEntry } from './api';
 import {
@@ -78,7 +79,12 @@ export function useTrash(onChanged: () => void): TrashState {
       setSelected((selection) => new Set([...selection].filter((id) => ids.has(id))));
     } catch (reason: unknown) {
       if (!signal.aborted)
-        setError(`Impossible d'actualiser la corbeille : ${errorMessage(reason)}`);
+        setError(
+          translate(
+            `Could not refresh the trash: ${errorMessage(reason)}`,
+            `Impossible d'actualiser la corbeille : ${errorMessage(reason)}`,
+          ),
+        );
     }
   }
 

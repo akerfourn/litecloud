@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { lazy, Suspense } from 'preact/compat';
 import { useEffect, useState, useErrorBoundary } from 'preact/hooks';
 import { errorMessage, type FileEntry } from './api';
@@ -18,10 +19,11 @@ const TextViewer = lazy(() => import('./text-preview'));
 const MediaViewer = lazy(() => import('./media-preview'));
 
 function PreviewLoading() {
+  useLanguage();
   return (
     <div className="preview-loading" role="status">
       <span className="spinner" aria-hidden="true" />
-      Chargement de l’aperçu…
+      {translate('Loading preview…', 'Chargement de l’aperçu…')}
     </div>
   );
 }
@@ -34,6 +36,7 @@ interface PreviewImageProps {
 }
 
 function PreviewImage({ blob, name, onLoad, onError }: PreviewImageProps) {
+  useLanguage();
   const [url, setUrl] = useState('');
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -75,6 +78,7 @@ export function PreviewContentView({
   entry: FileEntry;
   source?: PreviewSource;
 }) {
+  useLanguage();
   const readerError: unknown = useErrorBoundary()[0];
   const { settings, error: settingsError } = usePreviewSettings();
   const [manual, setManual] = useState(false);
@@ -124,12 +128,20 @@ export function PreviewContentView({
     }
   }
   function imageError() {
-    setError('Le navigateur ne parvient pas à afficher cette image.');
+    setError(
+      translate(
+        'Your browser cannot display this image.',
+        'Le navigateur ne parvient pas à afficher cette image.',
+      ),
+    );
   }
   if (readerError !== undefined && readerError !== null)
     return (
       <p className="error" role="alert">
-        Ce lecteur n’a pas pu être chargé. Vous pouvez télécharger le fichier.
+        {translate(
+          'The viewer could not load. You can download the file.',
+          'Ce lecteur n’a pas pu être chargé. Vous pouvez télécharger le fichier.',
+        )}
       </p>
     );
   if (error !== '')
@@ -171,20 +183,33 @@ export function PreviewContentView({
       />
     );
   let button = null;
-  let description = 'Téléchargez ce fichier pour le consulter dans votre application habituelle.';
+  let description = translate(
+    'Download this file to open it in your preferred app.',
+    'Téléchargez ce fichier pour le consulter dans votre application habituelle.',
+  );
   if (canManualPreview(entry)) {
-    description = 'Cet aperçu attend votre accord avant de charger le fichier.';
-    let buttonLabel = 'Afficher l’aperçu';
+    description = translate(
+      'Open the preview to load the file.',
+      'Cet aperçu attend votre accord avant de charger le fichier.',
+    );
+    let buttonLabel = translate('Open preview', 'Afficher l’aperçu');
     if (isMedia) {
-      description = 'La lecture commence à votre demande.';
-      buttonLabel = 'Lire';
+      description = translate(
+        'Select Play to load the file.',
+        'La lecture commence à votre demande.',
+      );
+      buttonLabel = translate('Play', 'Lire');
     }
     if (largePixels)
-      description =
-        'Cette image contient beaucoup de pixels. Vous pouvez choisir de l’afficher sur cet appareil.';
+      description = translate(
+        'This image contains many pixels. You can choose to display it on this device.',
+        'Cette image contient beaucoup de pixels. Vous pouvez choisir de l’afficher sur cet appareil.',
+      );
     if (settingsError !== '' && !isMedia)
-      description =
-        'Les réglages automatiques sont indisponibles. Vous pouvez ouvrir cet aperçu manuellement.';
+      description = translate(
+        'Automatic preview settings are unavailable. You can open the preview manually.',
+        'Les réglages automatiques sont indisponibles. Vous pouvez ouvrir cet aperçu manuellement.',
+      );
     button = (
       <button className="primary" onClick={open}>
         {buttonLabel}

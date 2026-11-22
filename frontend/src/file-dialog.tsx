@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, formString, joinPath, post } from './api';
 import type { FileNameAction } from './file-action';
@@ -14,6 +15,7 @@ export function FileDialog({
   onDone: () => void;
   directory: string;
 }) {
+  useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -21,8 +23,8 @@ export function FileDialog({
     dialog.current?.showModal();
   }, []);
   const titles = {
-    folder: 'Nouveau dossier',
-    rename: 'Renommer',
+    folder: translate('New folder', 'Nouveau dossier'),
+    rename: translate('Rename', 'Renommer'),
   };
   let initial = '';
   if (action.entry !== null) initial = action.entry.name;
@@ -39,7 +41,12 @@ export function FileDialog({
     if (!(event.currentTarget instanceof HTMLFormElement)) return;
     const value = formString(new FormData(event.currentTarget), 'name');
     if (value.includes('/')) {
-      setError('Saisissez un nom sans séparateur de dossier.');
+      setError(
+        translate(
+          'Enter a name without a folder separator.',
+          'Saisissez un nom sans séparateur de dossier.',
+        ),
+      );
       return;
     }
     setBusy(true);
@@ -82,16 +89,16 @@ export function FileDialog({
         </span>
         <h2 id="file-dialog-title">{titles[action.kind]}</h2>
         <label>
-          Nom
+          {translate('Name', 'Nom')}
           <input name="name" defaultValue={initial} required maxLength={1024} autoFocus />
         </label>
         {errorContent}
         <div className="button-row">
           <button type="button" onClick={onClose} disabled={busy}>
-            Annuler
+            {translate('Cancel', 'Annuler')}
           </button>
           <button className="primary" type="submit" disabled={busy}>
-            Confirmer
+            {translate('Confirm', 'Confirmer')}
           </button>
         </div>
       </form>

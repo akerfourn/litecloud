@@ -109,7 +109,7 @@ async fn test_media_should_reject_anonymous_access_other_users_and_non_media_fil
     assert!(
         String::from_utf8(bytes(refused).await)
             .unwrap()
-            .contains("n'est pas un média")
+            .contains("not a supported media type")
     );
     assert_eq!(
         fixture
@@ -168,6 +168,6 @@ async fn test_media_should_reject_changed_files_even_when_the_client_supplies_a_
     assert!(
         String::from_utf8(bytes(stale).await)
             .unwrap()
-            .contains("Le fichier a changé")
+            .contains("The file changed")
     );
 }

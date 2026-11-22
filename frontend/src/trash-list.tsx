@@ -1,3 +1,4 @@
+import { locale, translate, useLanguage } from './language';
 import { useEffect, useRef } from 'preact/hooks';
 import type { TrashEntry } from './api';
 import { Icon } from './icons';
@@ -17,16 +18,22 @@ export function TrashSelection({
   onRestore: () => void;
   onPurge: () => void;
 }) {
+  useLanguage();
   const checkbox = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (checkbox.current !== null)
       checkbox.current.indeterminate = selected > 0 && selected < total;
   }, [selected, total]);
-  let selection = 'Aucun élément sélectionné';
-  if (selected === 1) selection = '1 élément sélectionné';
-  else if (selected > 1) selection = `${selected} éléments sélectionnés`;
+  let selection = translate('No items selected', 'Aucun élément sélectionné');
+  if (selected === 1) selection = translate('1 item selected', '1 élément sélectionné');
+  else if (selected > 1)
+    selection = translate(`${selected} items selected`, `${selected} éléments sélectionnés`);
   return (
-    <div className="trash-selection" role="group" aria-label="Actions sur la sélection">
+    <div
+      className="trash-selection"
+      role="group"
+      aria-label={translate('Selection actions', 'Actions sur la sélection')}
+    >
       <div className="trash-selection-summary">
         <label className="trash-select-all">
           <input
@@ -36,7 +43,7 @@ export function TrashSelection({
             disabled={busy || total === 0}
             onChange={onToggleAll}
           />
-          Tout sélectionner
+          {translate('Select all', 'Tout sélectionner')}
         </label>
         <span className="muted" role="status">
           {selection}
@@ -45,11 +52,11 @@ export function TrashSelection({
       <div className="button-row">
         <button onClick={onRestore} disabled={busy || selected === 0}>
           <Icon name="restore" />
-          Restaurer
+          {translate('Restore', 'Restaurer')}
         </button>
         <button className="danger-text" onClick={onPurge} disabled={busy || selected === 0}>
           <Icon name="trash" />
-          Supprimer définitivement
+          {translate('Delete permanently', 'Supprimer définitivement')}
         </button>
       </div>
     </div>
@@ -71,8 +78,13 @@ export function TrashList({
   onRestore: (entry: TrashEntry) => void;
   onPurge: (entry: TrashEntry) => void;
 }) {
+  useLanguage();
   return (
-    <ul className="trash-list" aria-label="Éléments de la corbeille" aria-busy={busy}>
+    <ul
+      className="trash-list"
+      aria-label={translate('Trash items', 'Éléments de la corbeille')}
+      aria-busy={busy}
+    >
       {entries.map((entry) => (
         <TrashRow
           key={entry.id}
@@ -103,6 +115,7 @@ function TrashRow({
   onRestore: (entry: TrashEntry) => void;
   onPurge: (entry: TrashEntry) => void;
 }) {
+  useLanguage();
   function toggle() {
     onToggle(entry.id);
   }
@@ -112,7 +125,7 @@ function TrashRow({
   function purge() {
     onPurge(entry);
   }
-  const deletedAt = new Date(entry.deleted_at * 1000).toLocaleString('fr-FR');
+  const deletedAt = new Date(entry.deleted_at * 1000).toLocaleString(locale());
   return (
     <li data-selected={selected}>
       <input
@@ -120,7 +133,10 @@ function TrashRow({
         checked={selected}
         disabled={busy}
         onChange={toggle}
-        aria-label={`Sélectionner ${entry.path}, supprimé le ${deletedAt}`}
+        aria-label={translate(
+          `Select ${entry.path}, deleted on ${deletedAt}`,
+          `Sélectionner ${entry.path}, supprimé le ${deletedAt}`,
+        )}
       />
       <div className="trash-entry">
         <strong>{entry.path}</strong>
@@ -128,15 +144,18 @@ function TrashRow({
       </div>
       <div className="button-row">
         <button onClick={restore} disabled={busy} aria-label={`Restaurer ${entry.path}`}>
-          Restaurer
+          {translate('Restore', 'Restaurer')}
         </button>
         <button
           className="danger-text"
           onClick={purge}
           disabled={busy}
-          aria-label={`Supprimer définitivement ${entry.path}`}
+          aria-label={translate(
+            `Permanently delete ${entry.path}`,
+            `Supprimer définitivement ${entry.path}`,
+          )}
         >
-          Supprimer définitivement
+          {translate('Delete permanently', 'Supprimer définitivement')}
         </button>
       </div>
     </li>

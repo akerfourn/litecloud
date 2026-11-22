@@ -1,132 +1,103 @@
-# Sauvegarde et restauration
+# Backup and restore
 
-Les commandes travaillent hors ligne, sans service supplémentaire. Une
-sauvegarde complète conserve les fichiers ordinaires et la base SQLite ; un
-export de comptes seul ne la remplace pas.
+[Français](fr/backups.md)
 
-## Créer et vérifier une sauvegarde
+A full offline backup includes ordinary files, SQLite and the private key. An
+account identity export is useful for index recovery and contains only identity
+metadata.
 
-Arrêter LiteCloud, puis utiliser le même répertoire de données et le même
-utilisateur système que le service. Le verrou exclusif refuse la sauvegarde si
-une instance utilise encore ce stockage. Les exemples utilisent le binaire
-compilé ; en développement, le préfixe équivalent est
-`npm run cargo -- run --locked -p litecloud-server --`.
+## Create and verify a backup
+
+Stop LiteCloud and use the data directory and system account of the service. The
+exclusive instance lock prevents backups while the data directory is in use. The
+standalone binary uses `LITECLOUD_DATA_DIR` or `data/` relative to its working
+directory. In development, use
+`npm run cargo -- run --locked -p litecloud-server --` as the command prefix.
 
 ```sh
-litecloud-server backup create /sauvegardes/instance-2026-11-04
-litecloud-server backup verify /sauvegardes/instance-2026-11-04
+litecloud-server backup create /backups/litecloud-snapshot
+litecloud-server backup verify /backups/litecloud-snapshot
 ```
 
-`backup create` lit `LITECLOUD_DATA_DIR`, ou `data/` depuis le répertoire
-courant. Le parent `/sauvegardes` doit déjà exister et être accessible. La
-destination doit être nouvelle et extérieure au stockage source. Aucun dossier
-existant n'est écrasé. Le serveur peut redémarrer après la création ; vérifier
-la copie ne nécessite pas d'ouvrir l'instance.
+The parent must exist and be writable by the service account. Choose a new
+destination outside the source. You can start the server once creation succeeds.
+Verification reads the snapshot independently.
 
-Sous Linux, avec le paquet Debian et un dossier de sauvegardes déjà réservé au
-compte `litecloud` :
+On a packaged Linux instance, run the equivalent commands with the wrapper:
 
 ```sh
 sudo systemctl stop litecloud
-sudo litecloud-admin backup create /sauvegardes/instance-2026-11-04
+sudo litecloud-admin backup create /backups/litecloud-snapshot
 sudo systemctl start litecloud
-sudo litecloud-admin backup verify /sauvegardes/instance-2026-11-04
+sudo litecloud-admin backup verify /backups/litecloud-snapshot
 ```
 
-Contrôler le succès de chaque commande avant de poursuivre. Aucune planification
-ni politique de rétention n'est installée automatiquement. Conserver une copie
-indépendante du serveur.
+Check each command's result. The package leaves scheduling and retention to the
+operator. Keep a verified copy independent of the server.
 
-## Contenu et garanties
+## Snapshot format
 
 ```text
-instance-2026-11-04/
-  snapshot.json       version, compteurs et empreinte du manifeste
-  manifest.sqlite3    chemins, tailles, dates et empreintes SHA-256
-  data/               copie complète du stockage LiteCloud
+litecloud-snapshot/
+  snapshot.json       format version, counters and manifest checksum
+  manifest.sqlite3    paths, sizes, timestamps and SHA-256 checksums
+  data/               full copy of LiteCloud storage
 ```
 
-La copie contient SQLite, ses éventuels fichiers WAL/SHM, les fichiers des
-comptes, la corbeille et les fragments d'envois. Seul `.instance.lock` à la
-racine est exclu. Aucune migration SQL, réindexation ou suppression de
-temporaires n'est déclenchée dans la source par cette commande.
+The copy includes SQLite and any WAL/SHM files, account files, trash, staged
+uploads and `.mfa-key`. The root `.instance.lock` is excluded. Creation leaves
+the source database and temporary files untouched.
 
-Les fichiers sont copiés et hachés avec un tampon de 64 Kio. L'inventaire
-utilise SQLite avec un cache de 1 Mio ; l'arbre complet et les contenus ne sont
-pas chargés en RAM. Le format accepte au maximum deux millions d'objets, 40
-niveaux, des chemins de 2048 octets et un manifeste de 512 Mio. Les liens,
-fichiers spéciaux et noms non portables sont refusés. Les dates des fichiers
-sont conservées à la précision permise par le système de fichiers cible.
+Files are copied and hashed with a 64 KiB buffer. The manifest uses a 1 MiB
+SQLite cache. Limits are two million objects, 40 levels, 2,048-byte paths and a
+512 MiB manifest. Symlinks, special files and nonportable names are refused.
+File timestamps retain the precision supported by the destination.
 
-Le marqueur `snapshot.json` est écrit en dernier. Un échec nettoie la
-destination réservée à cette opération. Une interruption brutale du processus
-peut toutefois laisser une copie incomplète : `backup verify` doit réussir avant
-qu'elle soit considérée comme une sauvegarde valide.
+Creation writes `snapshot.json` last and cleans its reserved destination if an
+ordinary error occurs. An abrupt stop can leave an incomplete copy.
+`backup verify` checks the exact manifest entries, types, sizes and checksums
+without writing to the backup. The checksums detect corruption. An operator who
+can rewrite the entire backup can also regenerate them.
 
-`backup verify` relit tous les contenus et contrôle les empreintes, les tailles,
-les types et la présence exacte des objets du manifeste. Il ne modifie pas la
-sauvegarde. Les empreintes détectent la corruption ; elles n'authentifient pas
-une sauvegarde dont un attaquant peut réécrire tous les fichiers.
+The backup is plaintext and uncompressed. Use private media and encrypt it
+separately where needed. New destinations use mode 0700 and files mode 0600 on
+Unix. On Windows they inherit the parent's ACLs. Keep snapshots outside the web
+root.
 
-La sauvegarde est **en clair**, sans compression. Elle contient des données
-personnelles et des vérificateurs de mots de passe. Les nouvelles destinations
-sont privées sous Unix (`0700`, fichiers `0600`) ; sous Windows, elles héritent
-des ACL du parent. Protéger le support et utiliser un chiffrement indépendant si
-nécessaire. Ne pas publier ce dossier dans le frontend.
+## Restore
 
-## Restaurer
-
-La restauration exige une nouvelle destination. Son répertoire parent doit
-exister ; une instance ou un dossier existant n'est jamais remplacé.
+Choose a fresh destination with an existing parent. Existing destinations are
+refused.
 
 ```sh
-litecloud-server backup restore /sauvegardes/instance-2026-11-04 /donnees/litecloud-restaure
+litecloud-server backup restore /backups/litecloud-snapshot /storage/litecloud-restored
 ```
 
-Toute la sauvegarde est vérifiée avant la création de la destination. Les
-contenus sont contrôlés à nouveau pendant la copie, puis la base restaurée passe
-un contrôle d'intégrité et de références. Une base d'une version de schéma non
-prise en charge est refusée. Un échec retire la nouvelle destination ; la source
-reste inchangée.
+Restore verifies the source before creating the destination and checks file
+contents again while copying. It checks SQLite integrity, references and schema
+compatibility. An ordinary failure removes the new destination and leaves the
+source available.
 
-Les comptes, leurs mots de passe LiteCloud, quotas et identifiants de fichiers
-sont conservés. Les anciennes sessions, jetons d'appareils et demandes de
-connexion sont **révoqués automatiquement** dans la copie restaurée. Il faut se
-reconnecter et autoriser à nouveau les clients Nextcloud.
+The restored copy retains files, IDs, quotas, passwords, roles, enrolled second
+factors and unused recovery codes. It checks the key against encrypted secrets
+and revokes sessions, devices, pending logins and 2FA setups, invitation and
+recovery links, and public shares and their temporary access. Sign in again,
+reauthorize devices and regenerate links. Keep SQLite and `.mfa-key` together
+even on instances without TOTP.
+[Secrets and backups](administration.md#secrets-and-backups).
 
-À partir de 0.9.0, les invitations et liens de récupération de compte en attente
-sont également révoqués dans la copie restaurée. Les liens transmis avant la
-restauration doivent être régénérés ; les comptes déjà créés restent conservés.
+Under Linux, run the restore as the service account, then point
+`LITECLOUD_DATA_DIR` to the restored directory before starting the service. Keep
+the old storage separate while validating the restore. If restoring a manual
+copy, run `users revoke-all` offline before startup to revoke old access. The
+automatic revocation applies to `backup restore`.
 
-Depuis 0.10.0, la restauration révoque également les partages publics et leurs
-accès temporaires, afin de ne pas réactiver d'anciens liens. Les fichiers
-partagés restent conservés. La clé `.mfa-key` est aussi nécessaire pour vérifier
-les jetons chiffrés, même si aucun compte n'utilise le 2FA.
+## Script output
 
-Depuis 0.6.0, la sauvegarde inclut aussi la clé privée `.mfa-key`, les rôles et
-les secrets TOTP chiffrés. La restauration vérifie que la clé peut déchiffrer
-les seconds facteurs actifs, puis supprime les connexions et configurations 2FA
-en attente. Les codes de secours non utilisés restent valides. Une copie
-manuelle de SQLite doit impérativement conserver la clé correspondante ; voir
-l'[administration et le 2FA](administration.md#secrets-et-sauvegardes).
+Each command supports `--json`. It reports `files`, `directories`, `bytes` and
+`revoked_accesses` on one JSON line. The file counts describe the snapshot
+before revocation. Errors return a nonzero exit code. Use the standalone binary
+if a script parses stdout.
 
-Avant le redémarrage, sélectionner explicitement le nouveau stockage avec
-`LITECLOUD_DATA_DIR`. Sous Linux, exécuter la restauration avec le compte du
-service pour conserver le bon propriétaire, puis adapter la configuration
-systemd. Garder l'ancien stockage séparément pendant la vérification.
-
-Si la restauration consiste en une copie manuelle ancienne, utiliser encore
-`users revoke-all` avant de redémarrer. La révocation automatique ne s'applique
-qu'à `backup restore`.
-
-## Rapports pour les scripts
-
-Chaque commande accepte `--json`. Le binaire écrit un objet JSON sur une ligne :
-`files`, `directories`, `bytes` et `revoked_accesses`. Les compteurs décrivent
-le contenu de la sauvegarde, avant révocation des accès restaurés. Le code de
-sortie est non nul en cas d'échec. Utiliser directement le binaire pour analyser
-sa sortie, sans les messages supplémentaires de npm/Cargo.
-
-La
-[reconstruction depuis les fichiers](architecture.md#sauvegarde-et-reconstruction)
-reste possible lorsque seule une partie du stockage est récupérable.
+See [backup and recovery](architecture.md#backup-and-recovery) for recovering
+the index if you have only the files and an identity export.

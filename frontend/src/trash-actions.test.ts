@@ -104,7 +104,7 @@ describe('trash batch operations', () => {
       expect(result.failures).toHaveLength(1);
       expect(result.failures[0]?.entry.id).toBe('version-a');
       if (reason instanceof HttpError) expect(result.failures[0]?.message).toBe(reason.message);
-      else expect(result.failures[0]?.message).toContain('connexion a été interrompue');
+      else expect(result.failures[0]?.message).toContain('connection was interrupted');
       expect(result.unprocessed).toBe(2);
     }
   });

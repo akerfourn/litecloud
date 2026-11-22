@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useState } from 'preact/hooks';
 import { api, errorMessage, formString, post } from './api';
 import { RecoveryCodes, TotpSetupForm, type TotpSetup } from './totp-setup';
@@ -16,6 +17,7 @@ export function TotpPanel({
   onEnabled: () => Promise<void>;
   onDisabled: () => void;
 }) {
+  useLanguage();
   const [status, setStatus] = useState<TotpStatus | null>(null);
   const [setup, setSetup] = useState<TotpSetup | null>(null);
   const [codes, setCodes] = useState<string[]>([]);
@@ -105,21 +107,25 @@ export function TotpPanel({
       setBusy(false);
     }
   }
-  let content = <p>Chargement de la protection…</p>;
+  let content = <p>{translate('Loading two-factor settings…', 'Chargement de la protection…')}</p>;
   if (status !== null && !status.enabled)
     content = (
       <>
         <p>
-          Ajoutez une vérification depuis votre téléphone à chaque connexion. Vous choisissez
-          d'activer cette protection pour votre compte.
+          {translate(
+            'Add a verification step from your phone each time you sign in.',
+            "Ajoutez une vérification depuis votre téléphone à chaque connexion. Vous choisissez d'activer cette protection pour votre compte.",
+          )}
         </p>
         <p>
-          L'activation déconnecte les autres sessions et révoque les accès des applications et les
-          liens publics. Vous devrez reconnecter vos appareils.
+          {translate(
+            "Enabling 2FA signs out other sessions and revokes app passwords and public links. You'll need to reconnect your devices.",
+            "L'activation déconnecte les autres sessions et révoque les accès des applications et les liens publics. Vous devrez reconnecter vos appareils.",
+          )}
         </p>
         <form onSubmit={submit}>
           <label>
-            Votre mot de passe actuel
+            {translate('Current password', 'Votre mot de passe actuel')}
             <input
               name="password"
               type="password"
@@ -129,7 +135,7 @@ export function TotpPanel({
             />
           </label>
           <button className="primary" disabled={busy}>
-            Configurer le 2FA
+            {translate('Set up 2FA', 'Configurer le 2FA')}
           </button>
         </form>
       </>
@@ -139,20 +145,32 @@ export function TotpPanel({
   if (status?.enabled === true)
     content = (
       <>
-        <p className="mfa-active">Votre compte est protégé par un second facteur.</p>
+        <p className="mfa-active">
+          {translate(
+            'Your account is protected by two-factor authentication.',
+            'Votre compte est protégé par un second facteur.',
+          )}
+        </p>
         <p>
-          {status.recovery_codes_remaining} codes de secours disponibles. Chaque code remplace une
-          validation depuis votre téléphone et ne fonctionne qu'une fois.
+          {status.recovery_codes_remaining}
+          {translate(
+            ' recovery codes available. Each code replaces an authenticator code once.',
+            " codes de secours disponibles. Chaque code remplace une validation depuis votre téléphone et ne fonctionne qu'une fois.",
+          )}
         </p>
         <details>
-          <summary>Désactiver le second facteur</summary>
+          <summary>
+            {translate('Disable two-factor authentication', 'Désactiver le second facteur')}
+          </summary>
           <p>
-            Vos sessions, accès d'application et liens publics seront révoqués. Un compte
-            administrateur perd l'accès à l'administration jusqu'à une nouvelle activation du 2FA.
+            {translate(
+              'Your sessions, app passwords, and public links will be revoked. Administrators lose web admin access until they enable 2FA again.',
+              "Vos sessions, accès d'application et liens publics seront révoqués. Un compte administrateur perd l'accès à l'administration jusqu'à une nouvelle activation du 2FA.",
+            )}
           </p>
           <form onSubmit={submitDisable}>
             <label>
-              Mot de passe actuel
+              {translate('Current password', 'Mot de passe actuel')}
               <input
                 name="password"
                 type="password"
@@ -162,10 +180,15 @@ export function TotpPanel({
               />
             </label>
             <label>
-              Code actuel ou code de secours
+              {translate(
+                'Current authenticator or recovery code',
+                'Code actuel ou code de secours',
+              )}
               <input name="code" autoComplete="one-time-code" maxLength={64} required />
             </label>
-            <button disabled={busy}>Désactiver et déconnecter</button>
+            <button disabled={busy}>
+              {translate('Disable and sign out', 'Désactiver et déconnecter')}
+            </button>
           </form>
         </details>
       </>
@@ -175,7 +198,10 @@ export function TotpPanel({
   if (isAdmin && status?.enabled === false)
     adminNotice = (
       <p className="notice">
-        Votre compte est désigné administrateur. Activez le 2FA pour accéder à l'administration.
+        {translate(
+          'Your account is an administrator. Enable 2FA to access administration.',
+          "Votre compte est désigné administrateur. Activez le 2FA pour accéder à l'administration.",
+        )}
       </p>
     );
   let errorContent = null;
@@ -187,7 +213,7 @@ export function TotpPanel({
     );
   return (
     <section className="card mfa-card">
-      <h3>Double authentification</h3>
+      <h3>{translate('Two-factor authentication', 'Double authentification')}</h3>
       {adminNotice}
       {errorContent}
       {content}

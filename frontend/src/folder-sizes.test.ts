@@ -18,9 +18,9 @@ function folder(properties: Partial<FileEntry> = {}): FileEntry {
 
 describe('folder size display', () => {
   it('distinguishes an empty folder, an unknown size and a stale total', () => {
-    expect(sizeLabel(folder())).toBe('Calcul en cours…');
-    expect(sizeLabel(folder({ size_status: 'ready' }))).toBe('0 o');
-    expect(sizeLabel(folder({ size: 1024, size_status: 'stale' }))).toBe('≈ 1 Kio');
+    expect(sizeLabel(folder())).toBe('Calculating…');
+    expect(sizeLabel(folder({ size_status: 'ready' }))).toBe('0 B');
+    expect(sizeLabel(folder({ size: 1024, size_status: 'stale' }))).toBe('≈ 1 KiB');
     expect(isSizePending(folder({ size_status: 'ready' }))).toBe(false);
     expect(isSizePending(folder({ size_status: 'stale' }))).toBe(true);
   });

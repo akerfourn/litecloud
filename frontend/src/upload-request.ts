@@ -1,3 +1,4 @@
+import { getLanguage, translate } from './language';
 import { HttpError, responseError } from './api';
 
 export interface UploadRequest {
@@ -16,6 +17,7 @@ export function sendUploadRequest(input: UploadRequest): Promise<void> {
     const request = new XMLHttpRequest();
     request.open(input.method, input.path);
     request.setRequestHeader('X-LiteCloud-Request', '1');
+    request.setRequestHeader('Accept-Language', getLanguage());
     for (const [name, value] of Object.entries(input.headers))
       request.setRequestHeader(name, value);
     request.timeout = 3600000;
@@ -47,11 +49,18 @@ export function sendUploadRequest(input: UploadRequest): Promise<void> {
     };
     request.onerror = () => {
       finish();
-      reject(new HttpError(0, 'La connexion a été interrompue.'));
+      reject(
+        new HttpError(
+          0,
+          translate('The connection was interrupted.', 'La connexion a été interrompue.'),
+        ),
+      );
     };
     request.ontimeout = () => {
       finish();
-      reject(new HttpError(408, "Le délai d'envoi est dépassé."));
+      reject(
+        new HttpError(408, translate('The upload timed out.', "Le délai d'envoi est dépassé.")),
+      );
     };
     request.onabort = () => {
       finish();
@@ -68,7 +77,13 @@ export function sendUploadRequest(input: UploadRequest): Promise<void> {
     } catch (error: unknown) {
       finish();
       if (error instanceof Error) reject(error);
-      else reject(new HttpError(0, "Impossible de démarrer l'envoi."));
+      else
+        reject(
+          new HttpError(
+            0,
+            translate('Could not start the upload.', "Impossible de démarrer l'envoi."),
+          ),
+        );
     }
   });
 }

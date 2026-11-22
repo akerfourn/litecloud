@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, joinPath, type FileEntry } from './api';
 import { transferError } from './file-transfer';
@@ -19,17 +20,18 @@ export function TransferDialog({
   onClose,
   onDone,
 }: TransferDialogProps) {
+  useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [destination, setDestination] = useState(directory);
   const [name, setName] = useState(entry.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const invalid = transferError(entry, destination, name);
-  let title = 'Déplacer';
-  let confirm = 'Déplacer ici';
+  let title = translate('Move', 'Déplacer');
+  let confirm = translate('Move here', 'Déplacer ici');
   if (operation === 'copy') {
-    title = 'Copier';
-    confirm = 'Copier ici';
+    title = translate('Copy', 'Copier');
+    confirm = translate('Copy here', 'Copier ici');
   }
   useEffect(() => {
     dialog.current?.showModal();
@@ -106,14 +108,19 @@ export function TransferDialog({
           </div>
         </header>
         <fieldset disabled={busy}>
-          <legend>Choisir le dossier de destination</legend>
+          <legend>
+            {translate('Choose a destination folder', 'Choisir le dossier de destination')}
+          </legend>
           <FolderPicker source={entry} selected={destination} onSelect={select} />
           <p className="transfer-destination" aria-live="polite">
             <Icon name="folder" />
-            <span>Mes fichiers / {destination}</span>
+            <span>
+              {translate('My files / ', 'Mes fichiers / ')}
+              {destination}
+            </span>
           </p>
           <label>
-            Nom à destination
+            {translate('Destination name', 'Nom à destination')}
             <input value={name} onInput={rename} required maxLength={1024} />
           </label>
         </fieldset>
@@ -121,7 +128,7 @@ export function TransferDialog({
         {errorContent}
         <div className="button-row">
           <button type="button" onClick={onClose} disabled={busy}>
-            Annuler
+            {translate('Cancel', 'Annuler')}
           </button>
           <button type="submit" className="primary" disabled={busy || invalid !== ''}>
             <Icon name={operation} />

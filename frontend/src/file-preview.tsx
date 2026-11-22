@@ -1,3 +1,4 @@
+import { locale, translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { formatSize, type FileEntry } from './api';
 import type { FileAction } from './file-action';
@@ -26,6 +27,7 @@ export function FilePreview({
   onAction,
   onDeleted,
 }: FilePreviewProps) {
+  useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const [deleting, setDeleting] = useState(false);
   useEffect(() => {
@@ -88,7 +90,7 @@ export function FilePreview({
             </h2>
             <span className="muted">
               {formatSize(entry.size)} ·{' '}
-              {new Date(entry.modified * 1000).toLocaleDateString('fr-FR')}
+              {new Date(entry.modified * 1000).toLocaleDateString(locale())}
             </span>
           </div>
           <div className="preview-header-actions">
@@ -102,7 +104,7 @@ export function FilePreview({
             <button
               className="icon-button preview-close"
               onClick={onClose}
-              aria-label="Fermer l’aperçu"
+              aria-label={translate('Close preview', 'Fermer l’aperçu')}
               autoFocus
             >
               <Icon name="close" />
@@ -114,7 +116,7 @@ export function FilePreview({
             className="icon-button preview-previous"
             onClick={goPrevious}
             disabled={previous === null}
-            aria-label="Fichier précédent"
+            aria-label={translate('Previous file', 'Fichier précédent')}
           >
             <Icon name="chevron-left" />
           </button>
@@ -125,18 +127,19 @@ export function FilePreview({
             className="icon-button preview-next"
             onClick={goNext}
             disabled={next === null}
-            aria-label="Fichier suivant"
+            aria-label={translate('Next file', 'Fichier suivant')}
           >
             <Icon name="chevron" />
           </button>
         </div>
         <div className="preview-footer">
           <span aria-live="polite">
-            {position + 1} / {files.length} · Dans l’ordre de votre liste
+            {position + 1} / {files.length}
+            {translate(' · In list order', ' · Dans l’ordre de votre liste')}
           </span>
           <a className="button primary" href={contentUrl(entry.path)} download={entry.name}>
             <Icon name="download" />
-            Télécharger
+            {translate('Download', 'Télécharger')}
           </a>
         </div>
       </dialog>

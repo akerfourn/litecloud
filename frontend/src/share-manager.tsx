@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef } from 'preact/hooks';
 import type { FileEntry } from './api';
 import { Icon } from './icons';
@@ -12,6 +13,7 @@ export default function ShareManager({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -29,22 +31,24 @@ export default function ShareManager({
             <Icon name="share" />
           </span>
           <div>
-            <h2 id="share-manager-title">Partager par lien</h2>
+            <h2 id="share-manager-title">{translate('Share by link', 'Partager par lien')}</h2>
             <p>{entry.name}</p>
           </div>
         </div>
         <button
           className="icon-button"
           onClick={onClose}
-          aria-label="Fermer les partages"
+          aria-label={translate('Close shares', 'Fermer les partages')}
           autoFocus
         >
           <Icon name="close" />
         </button>
       </div>
       <p className="hint">
-        Chaque lien possède ses propres dates et sa protection. Vous pouvez le révoquer à tout
-        moment.
+        {translate(
+          'Each link has its own validity period and protection. You can revoke it at any time.',
+          'Chaque lien possède ses propres dates et sa protection. Vous pouvez le révoquer à tout moment.',
+        )}
       </p>
       <ShareCollection entry={entry} onChanged={onChanged} />
     </dialog>

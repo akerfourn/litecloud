@@ -1,8 +1,8 @@
+import { locale, translate, useLanguage } from './language';
 import type { ComponentChildren } from 'preact';
 import type { User } from './api';
 import { Brand, Icon } from './icons';
 import { QuotaMeter } from './quota-meter';
-import { useServerVersion } from './server-version';
 
 export type WorkspaceView = 'files' | 'trash' | 'shares' | 'profile' | 'admin';
 interface WorkspaceProps {
@@ -13,15 +13,18 @@ interface WorkspaceProps {
   onTheme: () => void;
   onView: (view: WorkspaceView) => void;
   onLogout: () => void;
+  languageControl: ComponentChildren;
+  version: string | null | undefined;
   children: ComponentChildren;
 }
 
 export function ThemeButton({ dark, onToggle }: { dark: boolean; onToggle: () => void }) {
+  useLanguage();
   let icon: 'sun' | 'moon' = 'moon';
-  let label = 'Passer en mode sombre';
+  let label = translate('Switch to dark mode', 'Passer en mode sombre');
   if (dark) {
     icon = 'sun';
-    label = 'Passer en mode clair';
+    label = translate('Switch to light mode', 'Passer en mode clair');
   }
   return (
     <button
@@ -43,9 +46,14 @@ export function Workspace({
   onTheme,
   onView,
   onLogout,
+  languageControl,
+  version,
   children,
 }: WorkspaceProps) {
-  const version = useServerVersion();
+  useLanguage();
+  let versionLabel = translate('Server version…', 'Version du serveur…');
+  if (version === null) versionLabel = translate('Version unavailable', 'Version indisponible');
+  else if (version !== undefined) versionLabel = `LiteCloud · v${version}`;
   function files() {
     onView('files');
   }
@@ -70,37 +78,41 @@ export function Workspace({
         <Icon name="chevron" className="nav-arrow" />
       </button>
     );
-  const initial = user.username.slice(0, 1).toLocaleUpperCase('fr-FR');
+  const initial = user.username.slice(0, 1).toLocaleUpperCase(locale());
   return (
     <div className="workspace">
       <aside className="workspace-sidebar">
-        <a className="sidebar-brand" href="/" aria-label="LiteCloud, accueil">
+        <a
+          className="sidebar-brand"
+          href="/"
+          aria-label={translate('LiteCloud home', 'LiteCloud, accueil')}
+        >
           <Brand />
         </a>
-        <p className="nav-label">VOTRE QUOTIDIEN, RANGÉ.</p>
+        <p className="nav-label">{translate('WORKSPACE', 'VOTRE QUOTIDIEN, RANGÉ.')}</p>
         <nav
           className="main-navigation"
-          aria-label="Navigation principale"
+          aria-label={translate('Main navigation', 'Navigation principale')}
           data-admin={user.can_admin}
         >
           <button onClick={files} aria-pressed={view === 'files'}>
             <Icon name="files" />
-            Mes fichiers
+            {translate('My files', 'Mes fichiers')}
             <Icon name="chevron" className="nav-arrow" />
           </button>
           <button onClick={trash} aria-pressed={view === 'trash'}>
             <Icon name="trash" />
-            Corbeille
+            {translate('Trash', 'Corbeille')}
             <Icon name="chevron" className="nav-arrow" />
           </button>
           <button onClick={profile} aria-pressed={view === 'profile'}>
             <Icon name="user" />
-            Mon profil
+            {translate('My profile', 'Mon profil')}
             <Icon name="chevron" className="nav-arrow" />
           </button>
           <button onClick={shares} aria-pressed={view === 'shares'}>
             <Icon name="share" />
-            Mes partages
+            {translate('My shares', 'Mes partages')}
             <Icon name="chevron" className="nav-arrow" />
           </button>
           {adminLink}
@@ -109,21 +121,26 @@ export function Workspace({
           <QuotaMeter revision={revision} />
           <p className="sidebar-signature">
             <span />
-            Votre petit cloud personnel.
+            {translate('Your personal file server.', 'Votre petit cloud personnel.')}
           </p>
-          <span className="server-version">{version}</span>
+          <span className="server-version">{versionLabel}</span>
         </div>
       </aside>
       <div className="workspace-body">
         <header className="workspace-header">
           <span className="workspace-tagline">
             <Icon name="cloud" />
-            De la place pour l'essentiel.
+            {translate('Files and folders, in one place.', "De la place pour l'essentiel.")}
           </span>
           <div className="account-tools">
+            {languageControl}
             <ThemeButton dark={dark} onToggle={onTheme} />
             <span className="header-divider" />
-            <button className="account-profile" onClick={profile} aria-label="Ouvrir mon profil">
+            <button
+              className="account-profile"
+              onClick={profile}
+              aria-label={translate('Open my profile', 'Ouvrir mon profil')}
+            >
               <span className="avatar" aria-hidden="true">
                 {initial}
               </span>
@@ -132,8 +149,8 @@ export function Workspace({
             <button
               className="icon-button"
               onClick={onLogout}
-              title="Déconnexion"
-              aria-label="Déconnexion"
+              title={translate('Sign out', 'Déconnexion')}
+              aria-label={translate('Sign out', 'Déconnexion')}
             >
               <Icon name="logout" />
             </button>
@@ -142,8 +159,8 @@ export function Workspace({
         <main className="workspace-main">{children}</main>
         <footer className="workspace-footer">
           <Brand />
-          <span className="server-version">{version}</span>
-          <span>Vos fichiers. Votre espace.</span>
+          <span className="server-version">{versionLabel}</span>
+          <span>{translate('Your files. Your workspace.', 'Vos fichiers. Votre espace.')}</span>
         </footer>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage } from './api';
 import type { ShareLink } from './shares';
@@ -11,6 +12,7 @@ export function ShareRevokeDialog({
   onClose: () => void;
   onRevoked: (id: number) => void;
 }) {
+  useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -54,18 +56,22 @@ export function ShareRevokeDialog({
       onCancel={cancel}
       aria-labelledby="share-revoke-title"
     >
-      <h2 id="share-revoke-title">Révoquer ce lien ?</h2>
+      <h2 id="share-revoke-title">{translate('Revoke this link?', 'Révoquer ce lien ?')}</h2>
       <p className="muted">
-        Le lien de {share.name} ne permettra plus de nouvel accès. Votre fichier restera dans votre
-        espace.
+        {translate('The link for ', 'Le lien de ')}
+        {share.name}
+        {translate(
+          ' will stop accepting new requests. Your file will stay in your workspace.',
+          ' ne permettra plus de nouvel accès. Votre fichier restera dans votre espace.',
+        )}
       </p>
       {feedback}
       <div className="button-row">
         <button onClick={onClose} disabled={busy} autoFocus>
-          Annuler
+          {translate('Cancel', 'Annuler')}
         </button>
         <button className="primary" onClick={confirm} disabled={busy}>
-          Révoquer le lien
+          {translate('Revoke link', 'Révoquer le lien')}
         </button>
       </div>
     </dialog>

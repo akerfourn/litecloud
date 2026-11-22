@@ -1,3 +1,4 @@
+import { getLanguage, translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import '@videojs/html/video/player';
 import '@videojs/html/video/neutral-skin';
@@ -38,6 +39,7 @@ function installMediaStyles(): void {
 }
 
 export default function MediaPreview({ entry, kind, source: previewSource }: MediaPreviewProps) {
+  const language = useLanguage();
   const host = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -55,30 +57,42 @@ export default function MediaPreview({ entry, kind, source: previewSource }: Med
     }
     function failed() {
       setLoading(false);
-      let message =
-        'Le navigateur ne peut pas lire ce format ou ce codec. Vous pouvez télécharger le fichier.';
+      let message = translate(
+        'Your browser cannot play this format or codec. You can download the file instead.',
+        'Le navigateur ne peut pas lire ce format ou ce codec. Vous pouvez télécharger le fichier.',
+      );
       if (media?.error?.code === MediaError.MEDIA_ERR_NETWORK)
-        message = 'La lecture a été interrompue. Vérifiez la connexion ou rouvrez le fichier.';
+        message = translate(
+          'Playback was interrupted. Check your connection or reopen the file.',
+          'La lecture a été interrompue. Vérifiez la connexion ou rouvrez le fichier.',
+        );
       setError(message);
     }
     async function load(container: HTMLDivElement) {
       const source = previewSource?.mediaUrl ?? mediaUrl(entry);
       const response = await fetch(source, {
         method: 'HEAD',
+        headers: { 'Accept-Language': getLanguage() },
         credentials: 'same-origin',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
       });
       if (response.status === 401 && previewSource?.public !== true)
         window.dispatchEvent(new Event('litecloud-session-expired'));
       if (response.status === 412)
-        throw new HttpError(412, 'Le fichier a changé. Actualisez le dossier avant de le rouvrir.');
+        throw new HttpError(
+          412,
+          translate(
+            'The file changed. Refresh the folder before reopening it.',
+            'Le fichier a changé. Actualisez le dossier avant de le rouvrir.',
+          ),
+        );
       if (!response.ok) throw new HttpError(response.status, responseError(null, response.status));
       if (controller.signal.aborted) return;
       installMediaStyles();
       const player = document.createElement(`${kind}-player`);
       const skin = document.createElement(`${kind}-neutral-skin`);
       const locale = document.createElement('media-i18n');
-      locale.lang = 'fr';
+      locale.lang = getLanguage();
       player.setAttribute('aria-label', entry.name);
       media = document.createElement(kind);
       media.preload = 'metadata';
@@ -98,7 +112,12 @@ export default function MediaPreview({ entry, kind, source: previewSource }: Med
       } catch (reason: unknown) {
         if (controller.signal.aborted) return;
         if (reason instanceof DOMException && reason.name === 'NotAllowedError')
-          setNotice('Appuyez sur le bouton de lecture du lecteur pour commencer.');
+          setNotice(
+            translate(
+              "Press the player's play button to start.",
+              'Appuyez sur le bouton de lecture du lecteur pour commencer.',
+            ),
+          );
         else if (!(reason instanceof DOMException && reason.name === 'AbortError')) failed();
       }
     }
@@ -120,6 +139,10 @@ export default function MediaPreview({ entry, kind, source: previewSource }: Med
       container.replaceChildren();
     };
   }, [entry, kind, previewSource]);
+  useEffect(() => {
+    const translations = host.current?.querySelector<HTMLElement>('media-i18n');
+    if (translations !== null && translations !== undefined) translations.lang = language;
+  }, [language]);
   let artwork = null;
   if (kind === 'audio')
     artwork = (
@@ -129,7 +152,8 @@ export default function MediaPreview({ entry, kind, source: previewSource }: Med
       </div>
     );
   let feedback = null;
-  if (loading) feedback = <p role="status">Chargement du média…</p>;
+  if (loading)
+    feedback = <p role="status">{translate('Loading media…', 'Chargement du média…')}</p>;
   if (notice !== '') feedback = <p role="status">{notice}</p>;
   if (error !== '')
     feedback = (
@@ -138,7 +162,11 @@ export default function MediaPreview({ entry, kind, source: previewSource }: Med
       </p>
     );
   return (
-    <section className="media-preview" data-kind={kind} aria-label="Lecteur multimédia">
+    <section
+      className="media-preview"
+      data-kind={kind}
+      aria-label={translate('Media player', 'Lecteur multimédia')}
+    >
       {artwork}
       <div className="media-player-host" ref={host} />
       {feedback}

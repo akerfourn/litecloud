@@ -1,3 +1,4 @@
+import { translate } from './language';
 import { joinPath, type FileEntry } from './api';
 
 export function parentPath(path: string): string {
@@ -16,10 +17,19 @@ export function transferError(entry: FileEntry, directory: string, name: string)
     return code < 32 || code === 127;
   });
   if (name === '' || name === '.' || name === '..' || name.includes('/') || hasControlCharacter)
-    return 'Saisissez un nom sans séparateur ni caractère de contrôle.';
+    return translate(
+      'Enter a name without folder separators or control characters.',
+      'Saisissez un nom sans séparateur ni caractère de contrôle.',
+    );
   if (isInsideSource(entry, directory))
-    return 'Un dossier ne peut pas être placé dans lui-même ou dans ses sous-dossiers.';
+    return translate(
+      'A folder cannot be placed inside itself or its subfolders.',
+      'Un dossier ne peut pas être placé dans lui-même ou dans ses sous-dossiers.',
+    );
   if (joinPath(directory, name) === entry.path)
-    return 'Choisissez un autre dossier ou un nouveau nom.';
+    return translate(
+      'Choose a different folder or a new name.',
+      'Choisissez un autre dossier ou un nouveau nom.',
+    );
   return '';
 }

@@ -1,145 +1,86 @@
-# Migrer les fichiers locaux depuis Nextcloud
+# Import local files from Nextcloud
 
-La commande `migration import` du binaire existant copie les comptes choisis
-vers un **nouveau stockage LiteCloud**, avec une nouvelle base SQLite et un
-index déjà rempli. Elle ne modifie pas Nextcloud et ne requiert ni PHP, ni
-MySQL, ni Redis. `migration inspect` reste un inventaire en lecture seule.
+[Français](fr/migration.md)
 
-Si le serveur n'a pas de place pour cette copie, utiliser le
-[déplacement journalisé sans copie](migration-without-copy.md), réservé à Linux
-et à un seul système de fichiers. Il dispose d'une reprise après interruption et
-d'un retour des fichiers actuels à Nextcloud arrêté. Les étapes suivantes
-décrivent le parcours **par copie**, qui reste disponible.
+`migration import` copies selected accounts into a **new LiteCloud data
+directory** with its own SQLite database and populated file index. It reads a
+frozen Nextcloud data directory and can reuse supported password hashes from a
+private export. `migration inspect` inventories the files read-only.
 
-## Transition : un seul système écrit
+If local disk space is insufficient, see the Linux
+[same-filesystem move](migration-without-copy.md) for journaled migration,
+resumption and return of the current files to Nextcloud.
 
-Ne pas donner le même dossier à deux instances actives. Nextcloud conserve un
-index, des identifiants, versions et métadonnées en base ; une écriture externe
-n'est pas coordonnée avec son fonctionnement. Sa commande
-[`files:scan`](https://docs.nextcloud.com/server/stable/admin_manual/occ_files.html)
-permet une nouvelle analyse, pas une gestion des écritures concurrentes.
-LiteCloud utilise aussi une arborescence propre `users/<id>/files` ; le dossier
-Nextcloud ne constitue pas un stockage LiteCloud prêt à ouvrir.
+## Cutover and rollback
 
-Le chemin recommandé :
+1. Verify an independent Nextcloud backup, including files, database and
+   configuration needed to restore it.
+2. Rehearse with a consistent offline copy and disposable accounts or files.
+   Nextcloud can keep serving its own storage. The two apps use different
+   indexes and directory layouts and require separate write access.
+3. For the actual cutover, disconnect clients, stop Nextcloud writes, and hold a
+   consistent source for the entire import. Use a fresh destination.
+4. Verify and enable the imported accounts, then start LiteCloud. Retain the
+   frozen Nextcloud state alongside its backup.
 
-1. Terminer et vérifier une sauvegarde indépendante de Nextcloud, comprenant
-   fichiers, base et configuration nécessaires à son retour.
-2. Pour un essai, importer une copie cohérente hors ligne dans LiteCloud et
-   utiliser des fichiers ou comptes d'essai ; Nextcloud peut rester actif sur
-   **son propre stockage**. Les écritures d'essai ne se fusionnent pas.
-3. Pour la bascule réelle, arrêter les écritures Nextcloud et les anciens
-   clients, figer une dernière source cohérente, puis refaire l'import vers un
-   dossier neuf. La maintenance doit couvrir toute la lecture/copie ; l'outil ne
-   peut pas la garantir à la place de Nextcloud.
-4. Activer les comptes vérifiés et démarrer LiteCloud. Conserver Nextcloud
-   arrêté avec sa base et ses fichiers figés, en plus de la sauvegarde.
+Each server has its own index and mutations. Nextcloud's
+[`files:scan` command](https://docs.nextcloud.com/server/stable/admin_manual/occ_files.html)
+rebuilds its view of disk state. Returning to the original installation requires
+reconciling file creations, changes and deletions since cutover. Test client
+sync against new file identities before connecting an existing sync folder.
 
-Nextcloud reste redémarrable, mais sa copie devient ancienne dès les premières
-écritures LiteCloud. Un retour demande de conserver et réconcilier les ajouts,
-modifications et suppressions intervenus depuis la bascule. Ne pas simplement
-relancer d'anciens clients sur un état différent.
+## Prepare automatically from the Nextcloud snap
 
-Déplacer le dossier du snap et mettre un lien symbolique n'est pas nécessaire
-pour cette procédure. Les droits et restrictions du snap peuvent aussi rendre un
-chemin externe inaccessible ; suivre son
-[guide de déplacement](https://github.com/nextcloud-snap/nextcloud-snap/wiki/Wiki-Change-data-directory)
-si un déplacement indépendant est souhaité. L'import refuse les liens et les
-fichiers spéciaux, ainsi que toute destination incluse dans la source.
-
-`migration import` copie les fichiers et nécessite une seconde copie de travail.
-`migration move` utilise le déplacement journalisé décrit séparément quand cette
-place n'est pas disponible. La sauvegarde de sécurité reste indépendante du
-stockage de travail dans les deux cas.
-
-## Préparer automatiquement depuis le snap
-
-À partir de LiteCloud 0.3.0, le paquet fournit une commande de préparation :
+With Nextcloud still running, use the Debian package helper:
 
 ```sh
 sudo litecloud-nextcloud-prepare /root/litecloud-preparation \
   --fallback-quota-gib 1024
 ```
 
-Nextcloud doit encore fonctionner : le script lit son dossier de données, le nom
-de sa base et son préfixe via `occ`, puis ses comptes locaux et quotas via le
-client MySQL du snap. Aucune dépendance supplémentaire n'est installée. Le
-parcours des métadonnées s'effectue à priorité CPU/disque réduite. Aucun contenu
-de fichier n'est lu, déplacé ou copié ; aucun compte n'est activé.
+The helper reads the snap data path, database and table prefix through `occ` and
+reads local account metadata using the snap's MySQL client. It inventories file
+metadata at reduced CPU and I/O priority. Select a new output directory outside
+the source with an existing parent. The helper creates it in mode 0700 and
+writes these files in mode 0600:
 
-Le répertoire de sortie doit être neuf, extérieur aux données Nextcloud, et son
-parent doit exister. Il est créé en mode 700 avec trois fichiers en 600 :
+- `mapping.json` maps Nextcloud login names to the same LiteCloud names with
+  quotas in bytes.
+- `users.jsonl` contains supported password hashes for the selected accounts.
+- `report.json` lists inventory totals and mismatches without password hashes or
+  file names.
 
-- `mapping.json` : même identifiant Nextcloud et LiteCloud, quotas en octets ;
-- `users.jsonl` : empreintes compatibles des seuls comptes sélectionnés ;
-- `report.json` : inventaire et écarts, sans empreintes ni noms de fichiers.
+The helper selects accounts with ordinary `files` directories, including empty
+ones. Review reports of accounts without local files and file directories
+without matching accounts. Technical `appdata_*` directories are excluded.
+Standard user and default quotas come from Nextcloud preferences. A finite quota
+that is too small remains in the report and must be resolved before the move.
+`--fallback-quota-gib 1024` supplies a 1 TiB quota only for users without a
+finite quota. Without it, an unlimited quota requires an explicit choice.
 
-Les comptes ayant un dossier `files` ordinaire sont sélectionnés, même s'il est
-vide. Les comptes sans ce dossier et les dossiers `files` sans compte exporté
-sont **signalés dans le rapport**. Les dossiers techniques `appdata_*` ne sont
-pas assimilés à des utilisateurs. Relire ces écarts avant de décider du
-périmètre réel de migration ; la préparation ne migre rien.
+Incompatible account names, hashes, links, detected encryption and exceeded
+inventory limits stop preparation. Path diagnostics show the account, relative
+path and failed rule with control characters escaped. The helper prints a
+`migration move --dry-run` command. Use the standalone binary as root for that
+command, since the report inputs and Nextcloud data have different owners from
+the LiteCloud service. Keep the export private.
 
-Les quotas finis sont conservés, y compris le quota par défaut de l'application
-`files`. Le script lit les préférences standard en base, pas les événements de
-quotas surchargés par d'autres applications. Un quota fini insuffisant n'est pas
-augmenté : le rapport le signale et le déplacement le refusera.
+Preparation on an active source is an inventory. For the final move, make a
+fresh preparation in a new directory after enabling maintenance mode and before
+stopping the snap services. It captures recent changes to accounts and quotas.
+The move validates the frozen source and inputs again. Integration tests use
+simulated snap commands. Verify preparation against your snap installation.
 
-L'option `--fallback-quota-gib 1024` choisit explicitement un plafond de 1 Tio
-pour les comptes illimités ou sans quota. Elle ne réserve pas d'espace et ne
-remplace pas les quotas finis. Sans cette option, un quota illimité demande une
-décision explicite. Les identifiants incompatibles, empreintes invalides, liens,
-chiffrement détecté et inventaires hors limites arrêtent la préparation. Aucun
-nom n'est normalisé ou changé silencieusement.
+## Specify accounts and quotas manually
 
-Un chemin refusé affiche sur la sortie d'erreur du CLI le compte, le chemin
-relatif au dossier `files` et la règle concernée. Les caractères de contrôle
-sont échappés pour protéger le terminal. Les réponses HTTP restent génériques et
-les empreintes ne sont jamais affichées.
-
-Depuis 0.5.0, les règles suivent le système du **serveur**. Sous Linux/Unix, les
-noms imprimables contenant `*`, `?`, `:`, `"`, `<`, `>`, `|` ou `\`, les noms
-comme `CON` et les points/espaces finaux sont conservés littéralement. Ils ne
-sont ni des jokers ni des commandes. Les restrictions de noms Windows ne
-s'appliquent que lorsque le serveur fonctionne sous Windows.
-
-Les chemins absolus, composants `.`/`..`, caractères de contrôle, liens et
-limites de ressources restent contrôlés. Les antislashs dans les URL WebDAV
-doivent être encodés en `%5C` ; les antislashs bruts sont refusés avant toute
-normalisation d'URL. Un client Windows peut refuser de synchroniser des noms que
-son propre système ne peut pas stocker. LiteCloud ne renomme aucun fichier sur
-le serveur ; le client peut appliquer ses propres règles à la copie locale.
-
-Le script affiche ensuite une commande `migration move --dry-run` avec les
-chemins détectés. Elle utilise directement le binaire avec root, car les exports
-sont privés et les fichiers appartiennent encore à Nextcloud. Ne pas utiliser
-`litecloud-admin` pour accéder à cette préparation privée de root. Ne jamais
-partager `users.jsonl` dans une conversation ou un journal.
-
-La source restant active, cet inventaire n'est pas un snapshot. Pour la bascule
-finale, refaire une préparation dans un **nouveau dossier**, après passage en
-maintenance et avant arrêt des services Nextcloud. Cela reprend les changements
-récents de comptes, quotas et mots de passe. Le déplacement fait ses propres
-contrôles définitifs avec les deux applications arrêtées.
-
-L'intégration du script est testée avec des commandes snap simulées dans le
-conteneur de validation ; elle reste à vérifier sur l'instance Nextcloud réelle.
-Le
-[client du snap](https://github.com/nextcloud-snap/nextcloud-snap/blob/master/src/mysql/bin/run-mysql)
-charge ses identifiants MySQL, sans mot de passe à saisir. La résolution du
-[quota utilisateur](https://github.com/nextcloud/server/blob/stable34/lib/private/User/User.php)
-suit les préférences `files/quota` et `files/default_quota`.
-
-## Choisir manuellement les comptes et leurs quotas
-
-Créer `mapping.json` en UTF-8 :
+Create a UTF-8 `mapping.json` file:
 
 ```json
 {
   "users": [
     {
       "quota": 10737418240,
-      "source_user": "ancien-identifiant",
+      "source_user": "old-username",
       "username": "alice"
     }
   ],
@@ -147,124 +88,100 @@ Créer `mapping.json` en UTF-8 :
 }
 ```
 
-`source_user` est le dossier du compte Nextcloud et son `uid` exporté.
-`username` est le nom LiteCloud, volontairement choisi ; les noms d'affichage ne
-sont pas repris. Les quotas sont en octets. Doublons, noms invalides, champs
-inconnus, quotas nuls et versions inconnues sont refusés. Une simulation signale
-les quotas insuffisants ; l'import les refuse avant de créer sa cible.
+`source_user` is both the Nextcloud directory name and the exported UID.
+`username` is the LiteCloud login name. Quotas are in bytes. Zero quotas,
+duplicates, unknown fields and unsupported versions are refused. A dry run
+reports insufficient quotas. The import examines only the selected
+`<source_user>/files` directories.
 
-Seuls les répertoires `<source_user>/files` choisis sont parcourus. L'outil
-n'infère pas des comptes depuis `appdata_*` et les autres dossiers racine.
+## Prepare password hashes
 
-## Préparer les empreintes de mots de passe
+Supply a private `users.jsonl` file with one JSON object per line and one entry
+per selected account. The fields are `uid`, `password_hash` and optional
+`display_name`. Preserve the complete encoded hashes and keep the file in
+mode 0600. The export is limited to 1 MiB and 1,000 accounts.
 
-L'export `users.jsonl` est un objet JSON par ligne avec `uid`, `password_hash`
-et éventuellement `display_name`. Conserver les préfixes et les empreintes
-**complets**, sans copier ces secrets dans une conversation ou les journaux. Le
-fichier doit être privé :
+- `1|$2y$...` uses bcrypt with cost 10 to 14.
+- `3|$argon2id$v=19$...` uses Argon2id with 19 to 64 MiB, 2 to 4 passes,
+  parallelism 1 and a 32-byte hash.
 
-```sh
-chmod 600 /chemin/prive/users.jsonl
-```
+These formats use the password directly, without the historical `passwordsalt`.
+LiteCloud does not read or execute `config.php`. Other hash types, external
+directory credentials and parameters outside these limits require a separate
+account migration. See the
+[Nextcloud hasher](https://github.com/nextcloud/server/blob/master/lib/private/Security/Hasher.php).
 
-L'outil accepte au maximum 1 Mio et 1000 comptes exportés. Chaque compte choisi
-doit avoir exactement une entrée. Les seuls formats repris sont :
+Accounts are imported inactive. Review who should have access before running
+`users enable`. Nextcloud's MFA, session state, app passwords and other login
+restrictions are outside the import. Accounts that require MFA can enroll in
+[LiteCloud TOTP](administration.md#enable-or-disable-2fa).
 
-- `1|$2y$...` : bcrypt, coût 10 à 14.
-- `3|$argon2id$v=19$...` : Argon2id, 19 à 64 Mio, 2 à 4 passes, parallélisme 1,
-  empreinte de 32 octets.
+The first successful web sign-in ordinarily replaces the legacy hash with the
+LiteCloud Argon2id parameters in one transaction while retaining the password. A
+password under the current minimum, or a bcrypt input of 72 bytes or more, keeps
+its legacy hash until changed. This preserves bcrypt's truncation behavior.
+Password verification is serialized.
 
-Cela couvre les empreintes bcrypt coût 10 et Argon2id 64 Mio/4 passes déjà
-identifiées. Les formats anciens, Argon2i, annuaires externes et paramètres hors
-limites demandent une autre procédure ; ils sont refusés sans essayer d'allouer
-une mémoire arbitraire. La dépendance Rust `bcrypt` sert uniquement à vérifier
-ces anciens mots de passe. Les nouveaux utilisent Argon2id.
+## Dry run and import
 
-Ces versions Nextcloud utilisent `password_hash` sur le mot de passe sans le
-`passwordsalt` historique ; `config.php` n'est ni lu ni exécuté. Voir le
-[code du hasher Nextcloud](https://github.com/nextcloud/server/blob/master/lib/private/Security/Hasher.php).
-
-Les comptes importés restent **inactifs** : l'export ne prouve ni leur état
-actif, ni l'absence de double authentification. LiteCloud ne reprend pas le MFA,
-les restrictions de connexion, sessions et mots de passe d'application
-Nextcloud. Vérifier les personnes autorisées avant `users enable`; pour un
-compte nécessitant le MFA, attendre un mécanisme équivalent ou appliquer une
-protection adaptée avant de l'ouvrir.
-
-À la première connexion web réussie, une empreinte compatible est remplacée
-atomiquement par Argon2id LiteCloud (19 Mio, 2 passes), en conservant le mot de
-passe. Les vérifications sont sérialisées ; les 64 Mio ne sont utilisés que pour
-une vérification héritée. Un ancien mot de passe inférieur au minimum actuel, ou
-bcrypt avec une saisie de 72 octets ou plus, reste dans son format d'origine
-jusqu'à un changement explicite. Ce dernier cas préserve la troncature
-historique de bcrypt au lieu de fixer silencieusement un suffixe.
-
-## Simulation et import
-
-La source doit contenir `.ncdata` ou `.ocdata`. Utiliser une copie figée, ou une
-instance effectivement arrêtée. Les contrôles de taille/date détectent certaines
-modifications concurrentes mais ne créent pas de snapshot.
-
-Exemple avec le paquet Debian et des fichiers de migration déjà lisibles par le
-compte système `litecloud` :
+Use a frozen source marked by `.ncdata` or `.ocdata`. The following example uses
+the Debian wrapper and a private migration copy readable by the `litecloud`
+service account:
 
 ```sh
 sudo systemctl stop litecloud
 sudo litecloud-admin migration inspect /migration/nextcloud /migration/mapping.json
-sudo litecloud-admin migration import /migration/nextcloud /migration/mapping.json /migration/users.jsonl /var/lib/litecloud/data --dry-run
-sudo litecloud-admin migration import /migration/nextcloud /migration/mapping.json /migration/users.jsonl /var/lib/litecloud/data
+sudo litecloud-admin migration import \
+  /migration/nextcloud /migration/mapping.json /migration/users.jsonl \
+  /var/lib/litecloud/data --dry-run
+sudo litecloud-admin migration import \
+  /migration/nextcloud /migration/mapping.json /migration/users.jsonl \
+  /var/lib/litecloud/data
 sudo litecloud-admin users list
 sudo litecloud-admin users enable alice
 sudo systemctl start litecloud
 ```
 
-Adapter tous les chemins ; la destination doit être **inexistante** et son
-parent doit exister, être accessible en écriture et être extérieur à la source.
-Le paquet prépare `/var/lib/litecloud`, pas son sous-dossier `data`. Ne pas
-changer globalement les droits des données Nextcloud pour cet import. Préparer
-plutôt une copie de migration privée lisible par `litecloud`, avec `users.jsonl`
-en mode 600 appartenant à ce compte. Le wrapper utilise ce compte, pas root, et
-conserve le répertoire courant pour les chemins relatifs.
+The destination must be new, with an existing writable parent, and outside the
+source. The wrapper runs as the service account and retains the current
+directory for relative paths. Use a private migration copy rather than opening
+the permissions of the original storage. Give the service account ownership of
+the copy's `users.jsonl`, mode 0600.
 
-Sans paquet, remplacer `sudo litecloud-admin` par le binaire `litecloud-server`,
-avec l'utilisateur et l'environnement adéquats. En développement, utiliser
-`npm run cargo -- run --locked -p litecloud-server --`. Ces commandes prennent
-des destinations explicites et n'ouvrent pas le stockage courant. `--json`
-produit un rapport de totaux par compte, sans empreintes ni liste de fichiers.
+The standalone `litecloud-server` binary accepts the same commands. In a
+development checkout, use
+`npm run cargo -- run --locked -p litecloud-server --`. The inspect and import
+commands use explicit paths and leave the current instance untouched. `--json`
+reports per-account totals without hashes or file names.
 
-La simulation parcourt les métadonnées, valide les comptes/empreintes, quotas et
-chemins, mais ne lit pas les contenus et ne réserve pas l'espace disque. Elle ne
-crée rien dans la source ou la destination. Un import réussi copie les octets en
-flux avec un tampon de 64 Kio, conserve les dates des fichiers, crée les
-identifiants LiteCloud et remplit l'index dans une transaction. La base n'est
-jamais copiée depuis Nextcloud. Tout échec normal annule l'opération et enlève
-uniquement la destination neuve créée par l'outil. Un arrêt brutal laisse un
-marqueur empêchant de servir un stockage partiel ; recommencer dans une autre
-destination neuve après diagnostic.
+The dry run reads metadata, checks paths, quotas, account mappings and hashes,
+and leaves the filesystem unchanged. It does not reserve disk space. Import
+copies in 64 KiB buffers, preserves file modification times and populates the
+new SQLite index in one transaction. On ordinary failure it cleans only its new
+destination. An abrupt stop leaves a marker preventing LiteCloud from using
+partial data. Diagnose the interruption and retry into a fresh destination.
 
-Une fois l'import terminé, ne pas lancer `users import` ou `reindex` pour la
-même reprise : comptes et index sont déjà présents. `users password alice`
-permet de choisir un nouveau mot de passe et d'activer le compte à la place de
-`users enable alice`. Créer ensuite une [sauvegarde LiteCloud](backups.md) et
-exporter le manifeste d'identités.
+The index and inactive accounts already exist after import. Use
+`users password alice` instead of `users enable alice` if you need to assign a
+new password before making the account active. Create a
+[LiteCloud backup](backups.md) after verification.
 
-## Limites et chiffrement
+## Scope and limits
 
-L'import reprend les fichiers locaux ordinaires, pas les identifiants de
-fichiers Nextcloud, partages, favoris, stockages externes, dossiers d'équipe,
-corbeille, versions, calendriers et contacts. Reconnecter les applications avec
-de nouveaux jetons LiteCloud. Tester d'abord un client et des fichiers jetables
-pour observer sa réaction aux nouvelles identités.
+Import handles ordinary local files. It omits Nextcloud file IDs, shares,
+favorites, external storage, team folders, trash, versions, calendars and
+contacts. Reauthorize each client with a new LiteCloud app password.
 
-Les limites sont de 2000 objets par dossier, 100000 par compte, 32 niveaux et
-1024 octets par chemin. Nom incompatible, lien, fichier spécial, erreur de
-lecture ou date de fichier antérieure à 1970 arrête l'import. Aucun résultat
-n'est tronqué. Prévoir assez d'espace libre pour la copie et SQLite.
+Limits are 2,000 objects per directory, 100,000 per account, 32 levels and 1,024
+bytes per path. Invalid names, symlinks, special files, unreadable metadata and
+timestamps before 1970 fail the import. Unix accepts printable names, including
+names with Windows-reserved characters. Windows hosts enforce Windows names.
+Windows clients may reject a Unix name during sync. WebDAV requires backslashes
+encoded as `%5C`. Absolute paths, dot components and control characters are
+refused on all hosts.
 
-La présence de `files_encryption` à la racine ou dans un compte sélectionné
-arrête l'opération. Un export déchiffré depuis Nextcloud est nécessaire pour ses
-données chiffrées : voir sa
-[documentation](https://docs.nextcloud.com/server/stable/admin_manual/configuration_files/encryption_configuration.html).
-L'absence de marqueurs ne prouve pas l'absence de chiffrement : clés déplacées
-et chiffrement de bout en bout nécessitent un examen distinct. L'outil ne
-déchiffre rien et ne valide pas le format des contenus.
+A `files_encryption` marker at the root or in a selected account stops the
+operation. With encryption or moved keys, obtain a decrypted export and verify
+its contents independently. The importer copies bytes without validating the
+content format.
+[Nextcloud encryption documentation](https://docs.nextcloud.com/server/stable/admin_manual/configuration_files/encryption_configuration.html).

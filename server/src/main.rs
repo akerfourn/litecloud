@@ -1,6 +1,5 @@
-use std::{env, error::Error, io};
+use std::{env, error::Error, io, process::ExitCode};
 
-use clap::Parser;
 use litecloud_server::{
     AppState, app,
     cli::{Arguments, Command},
@@ -10,7 +9,22 @@ use tokio::{net::TcpListener, runtime::Builder};
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> ExitCode {
+    match run_cli() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!(
+                "{}",
+                litecloud_server::language::localized(&error.to_string())
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_cli() -> Result<(), Box<dyn Error>> {
+    let arguments = Arguments::parse_localized();
+    arguments.lang.configure_cli();
     let filter = match env::var("RUST_LOG") {
         Ok(value) => EnvFilter::try_new(value)?,
         Err(env::VarError::NotPresent) => EnvFilter::new("litecloud_server=info"),
@@ -21,7 +35,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         .with_target(false)
         .init();
 
-    let arguments = Arguments::parse();
     let runtime = Builder::new_current_thread()
         .max_blocking_threads(4)
         .enable_all()

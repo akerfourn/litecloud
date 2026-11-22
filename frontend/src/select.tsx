@@ -1,3 +1,4 @@
+import { locale } from './language';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { Icon } from './icons';
 
@@ -77,7 +78,7 @@ export function Select<Value extends string>({
     else if (event.key === 'End') next = last;
     else if (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
       const match = options.findIndex((option) =>
-        option.label.toLocaleLowerCase('fr-FR').startsWith(event.key.toLocaleLowerCase('fr-FR')),
+        option.label.toLocaleLowerCase(locale()).startsWith(event.key.toLocaleLowerCase(locale())),
       );
       if (match < 0) return;
       next = match;

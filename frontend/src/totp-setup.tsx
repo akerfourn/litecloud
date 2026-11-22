@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { errorMessage, formString, post } from './api';
 
@@ -7,12 +8,15 @@ export interface TotpSetup {
 }
 
 export function RecoveryCodes({ codes, onSaved }: { codes: string[]; onSaved: () => void }) {
+  useLanguage();
   return (
     <div className="notice">
-      <h3>Gardez une porte de secours.</h3>
+      <h3>{translate('Save your recovery codes', 'Gardez une porte de secours.')}</h3>
       <p>
-        Enregistrez ces codes dans votre gestionnaire de mots de passe ou sur papier. Ils ne seront
-        plus affichés après fermeture de cet écran.
+        {translate(
+          'Save these codes in your password manager or on paper. They are displayed only once.',
+          'Enregistrez ces codes dans votre gestionnaire de mots de passe ou sur papier. Ils ne seront plus affichés après fermeture de cet écran.',
+        )}
       </p>
       <ul className="mfa-codes">
         {codes.map((code) => (
@@ -22,7 +26,7 @@ export function RecoveryCodes({ codes, onSaved }: { codes: string[]; onSaved: ()
         ))}
       </ul>
       <button className="primary" onClick={onSaved}>
-        J'ai enregistré mes codes
+        {translate("I've saved my codes", "J'ai enregistré mes codes")}
       </button>
     </div>
   );
@@ -37,6 +41,7 @@ export function TotpSetupForm({
   onEnabled: (codes: string[]) => void;
   onCancel: () => void;
 }) {
+  useLanguage();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -53,7 +58,12 @@ export function TotpSetupForm({
       })
       .catch(() => {
         if (!disposed)
-          setError('Le QR code ne peut pas être affiché. Vous pouvez saisir la clé manuellement.');
+          setError(
+            translate(
+              'The QR code could not be displayed. You can enter the key manually.',
+              'Le QR code ne peut pas être affiché. Vous pouvez saisir la clé manuellement.',
+            ),
+          );
       });
     return () => {
       disposed = true;
@@ -90,27 +100,40 @@ export function TotpSetupForm({
   return (
     <div className="mfa-setup">
       <p>
-        Scannez ce QR code avec Google Authenticator, Aegis ou votre application TOTP habituelle.
+        {translate(
+          'Scan this QR code with Google Authenticator, Aegis, or your usual TOTP app.',
+          'Scannez ce QR code avec Google Authenticator, Aegis ou votre application TOTP habituelle.',
+        )}
       </p>
       <canvas
         ref={canvas}
         width={224}
         height={224}
         role="img"
-        aria-label="QR code de configuration du second facteur"
+        aria-label={translate(
+          'Two-factor setup QR code',
+          'QR code de configuration du second facteur',
+        )}
       />
       <details>
-        <summary>Entrer la clé manuellement</summary>
-        <p>Type : basé sur le temps, 6 chiffres, période de 30 secondes.</p>
+        <summary>{translate('Enter the key manually', 'Entrer la clé manuellement')}</summary>
+        <p>
+          {translate(
+            'Time-based, 6 digits, 30-second period.',
+            'Type : basé sur le temps, 6 chiffres, période de 30 secondes.',
+          )}
+        </p>
         <code className="mfa-secret">{setup.secret}</code>
       </details>
       <p>
-        Validez un premier code pour activer la protection. Cette configuration expire après 10
-        minutes.
+        {translate(
+          'Enter your first code to enable 2FA. Setup expires after 10 minutes.',
+          'Validez un premier code pour activer la protection. Cette configuration expire après 10 minutes.',
+        )}
       </p>
       <form onSubmit={submit}>
         <label>
-          Code à 6 chiffres
+          {translate('6-digit code', 'Code à 6 chiffres')}
           <input
             name="code"
             inputMode="numeric"
@@ -122,10 +145,10 @@ export function TotpSetupForm({
         {errorContent}
         <div className="button-row">
           <button type="button" onClick={onCancel} disabled={busy}>
-            Annuler
+            {translate('Cancel', 'Annuler')}
           </button>
           <button className="primary" type="submit" disabled={busy}>
-            Confirmer et activer le 2FA
+            {translate('Confirm and enable 2FA', 'Confirmer et activer le 2FA')}
           </button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef } from 'preact/hooks';
 import type { FileEntry } from './api';
 import type { FileAction } from './file-action';
@@ -18,6 +19,7 @@ export function FileActions({
   onRemove,
   vertical = false,
 }: FileActionsProps & { vertical?: boolean }) {
+  useLanguage();
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function outside(event: PointerEvent) {
@@ -68,7 +70,7 @@ export function FileActions({
     sharing = (
       <button onClick={share} disabled={busy}>
         <Icon name="share" />
-        Partager par lien
+        {translate('Share by link', 'Partager par lien')}
       </button>
     );
   let icon: 'more' | 'more-vertical' = 'more';
@@ -77,12 +79,16 @@ export function FileActions({
     download = (
       <a href={contentUrl(entry.path)} download={entry.name} onClick={close}>
         <Icon name="download" />
-        Télécharger
+        {translate('Download', 'Télécharger')}
       </a>
     );
   return (
     <details className="file-actions" ref={menu} onKeyDown={escape}>
-      <summary className="icon-button" aria-label={`Actions pour ${entry.name}`} title="Actions">
+      <summary
+        className="icon-button"
+        aria-label={translate(`Actions for ${entry.name}`, `Actions pour ${entry.name}`)}
+        title="Actions"
+      >
         <Icon name={icon} />
       </summary>
       <div className="action-menu">
@@ -90,19 +96,19 @@ export function FileActions({
         {download}
         <button onClick={rename} disabled={busy}>
           <Icon name="rename" />
-          Renommer
+          {translate('Rename', 'Renommer')}
         </button>
         <button onClick={move} disabled={busy}>
           <Icon name="move" />
-          Déplacer
+          {translate('Move', 'Déplacer')}
         </button>
         <button onClick={copy} disabled={busy}>
           <Icon name="copy" />
-          Copier
+          {translate('Copy', 'Copier')}
         </button>
         <button className="danger-text" onClick={remove} disabled={busy}>
           <Icon name="trash" />
-          Mettre à la corbeille
+          {translate('Move to trash', 'Mettre à la corbeille')}
         </button>
       </div>
     </details>

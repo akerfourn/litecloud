@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { api, errorMessage, formString } from './api';
 import { Icon } from './icons';
@@ -9,7 +10,12 @@ const MIB = 1024 * 1024;
 export function parsePreviewLimit(value: string, maximum: number): number {
   const number = Number(value);
   if (value.trim() === '' || !Number.isFinite(number) || number < 0 || number > maximum) {
-    throw new Error(`Saisissez une taille entre 0 et ${maximum} Mio.`);
+    throw new Error(
+      translate(
+        `Enter a size between 0 and ${maximum} MiB.`,
+        `Saisissez une taille entre 0 et ${maximum} Mio.`,
+      ),
+    );
   }
   return Math.round(number * MIB);
 }
@@ -23,6 +29,7 @@ function PreviewSettingsDialog({
   onClose: () => void;
   onSaved: (settings: PreviewSettings) => void;
 }) {
+  useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const confirmation = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -78,14 +85,18 @@ function PreviewSettingsDialog({
   return (
     <dialog ref={dialog} onCancel={cancel} aria-labelledby="preview-settings-title">
       <form onSubmit={submit}>
-        <h2 id="preview-settings-title">Aperçus automatiques</h2>
+        <h2 id="preview-settings-title">
+          {translate('Automatic previews', 'Aperçus automatiques')}
+        </h2>
         <p className="muted">
-          Au-delà du seuil, un bouton permet d’ouvrir le fichier volontairement. Mettez 0 pour
-          toujours demander une action.
+          {translate(
+            'Above the limit, users can open the file manually. Set the limit to 0 to require this every time.',
+            'Au-delà du seuil, un bouton permet d’ouvrir le fichier volontairement. Mettez 0 pour toujours demander une action.',
+          )}
         </p>
         <fieldset disabled={busy}>
           <label>
-            Images (Mio)
+            {translate('Images (MiB)', 'Images (Mio)')}
             <input
               name="images"
               type="number"
@@ -98,7 +109,7 @@ function PreviewSettingsDialog({
             />
           </label>
           <label>
-            PDF (Mio)
+            {translate('PDF (MiB)', 'PDF (Mio)')}
             <input
               name="pdf"
               type="number"
@@ -110,7 +121,7 @@ function PreviewSettingsDialog({
             />
           </label>
           <label>
-            Textes et code (Mio)
+            {translate('Text and code (MiB)', 'Textes et code (Mio)')}
             <input
               name="text"
               type="number"
@@ -126,10 +137,10 @@ function PreviewSettingsDialog({
         {feedback}
         <div className="button-row">
           <button type="button" onClick={onClose} disabled={busy}>
-            Annuler
+            {translate('Cancel', 'Annuler')}
           </button>
           <button type="submit" className="primary" disabled={busy}>
-            Enregistrer
+            {translate('Save', 'Enregistrer')}
           </button>
         </div>
       </form>
@@ -138,6 +149,7 @@ function PreviewSettingsDialog({
 }
 
 export function AdminPreviewSettings() {
+  useLanguage();
   const { settings, error, update } = usePreviewSettings();
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -152,7 +164,9 @@ export function AdminPreviewSettings() {
     update(settings);
     setSaved(true);
   }
-  let values = <p className="muted">Chargement des réglages…</p>;
+  let values = (
+    <p className="muted">{translate('Loading settings…', 'Chargement des réglages…')}</p>
+  );
   if (error !== '')
     values = (
       <p className="error" role="alert">
@@ -164,15 +178,24 @@ export function AdminPreviewSettings() {
       <dl className="preview-settings-values">
         <div>
           <dt>Images</dt>
-          <dd>{settings.image_auto_bytes / MIB} Mio</dd>
+          <dd>
+            {settings.image_auto_bytes / MIB}
+            {translate(' MiB', ' Mio')}
+          </dd>
         </div>
         <div>
           <dt>PDF</dt>
-          <dd>{settings.pdf_auto_bytes / MIB} Mio</dd>
+          <dd>
+            {settings.pdf_auto_bytes / MIB}
+            {translate(' MiB', ' Mio')}
+          </dd>
         </div>
         <div>
-          <dt>Textes et code</dt>
-          <dd>{settings.text_auto_bytes / MIB} Mio</dd>
+          <dt>{translate('Text and code', 'Textes et code')}</dt>
+          <dd>
+            {settings.text_auto_bytes / MIB}
+            {translate(' MiB', ' Mio')}
+          </dd>
         </div>
       </dl>
     );
@@ -180,7 +203,7 @@ export function AdminPreviewSettings() {
   if (saved)
     feedback = (
       <p role="status" className="admin-saved">
-        Réglages des aperçus enregistrés.
+        {translate('Preview settings saved.', 'Réglages des aperçus enregistrés.')}
       </p>
     );
   let dialog = null;
@@ -190,16 +213,21 @@ export function AdminPreviewSettings() {
     <section className="card admin-preview-settings" aria-labelledby="admin-preview-heading">
       <div className="admin-settings-heading">
         <div>
-          <h2 id="admin-preview-heading">Aperçus automatiques</h2>
+          <h2 id="admin-preview-heading">
+            {translate('Automatic previews', 'Aperçus automatiques')}
+          </h2>
           <p className="muted">
-            Seuils de chargement pour l’ensemble des comptes. Le rendu reste sur l’appareil.
+            {translate(
+              "Loading limits for all accounts. Previews render on the user's device.",
+              'Seuils de chargement pour l’ensemble des comptes. Le rendu reste sur l’appareil.',
+            )}
           </p>
         </div>
         <button
           className="icon-button"
           onClick={edit}
           disabled={settings === null}
-          aria-label="Modifier les réglages des aperçus"
+          aria-label={translate('Edit preview settings', 'Modifier les réglages des aperçus')}
         >
           <Icon name="rename" />
         </button>

@@ -439,6 +439,30 @@ h2 {
   align-items: center;
   gap: 12px;
 }
+.language-select {
+  min-height: 32px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+.account-language {
+  position: relative;
+}
+.account-language > [role='alert'] {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 2;
+  width: max-content;
+  max-width: 220px;
+  padding: 6px 8px;
+  background: var(--surface);
+}
 .account-name {
   font-size: 12px;
   font-weight: 560;

@@ -44,8 +44,8 @@ fn test_prepare_cli_should_identify_an_invalid_source_uid_without_printing_crede
 
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).expect("UTF-8 stderr");
-    assert!(stderr.contains("Identifiant Nextcloud refusé : \"alice\\n\""));
-    assert!(stderr.contains("caractère de contrôle"));
+    assert!(stderr.contains("Nextcloud username rejected: \"alice\\n\""));
+    assert!(stderr.contains("control character"));
     assert!(!stderr.contains(HASH) && !stderr.contains("password_hash"));
     assert!(
         output.stdout.is_empty(),
@@ -139,5 +139,5 @@ fn test_prepare_cli_should_escape_control_characters_in_path_diagnostics() {
     assert!(!output.status.success());
     assert!(stderr.contains("photo\\n\\u{1b}test.txt"));
     assert!(!stderr.contains('\u{1b}'));
-    assert!(stderr.contains("caractère de contrôle"));
+    assert!(stderr.contains("control character"));
 }

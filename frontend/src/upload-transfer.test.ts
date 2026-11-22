@@ -90,7 +90,7 @@ it('test_chunk_retry_should_resend_only_the_failed_fragment_after_an_interrupted
       .map(([request]) => request.path.split('/').at(-1)),
   ).toEqual(['00001', '00002', '00002', '00003']);
   expect(f.wait.mock.calls.map(([delay]) => delay)).toEqual([1000]);
-  expect(f.events.some((event) => event.message.includes('tentative'))).toBe(true);
+  expect(f.events.some((event) => event.message.includes('Retry'))).toBe(true);
 });
 
 it('test_proxy_rejection_should_switch_to_chunks_and_reduce_them_without_losing_bytes', async () => {
@@ -163,7 +163,7 @@ it('test_upload_limits_should_reject_oversized_files_before_sending_any_content'
 
   const transfer = transferUpload(f.input, f.dependencies);
   await expect(transfer).rejects.toMatchObject({ status: 413 });
-  await expect(transfer).rejects.toThrow('limite du serveur');
+  await expect(transfer).rejects.toThrow('server limit');
   expect(f.request).not.toHaveBeenCalled();
 });
 

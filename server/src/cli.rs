@@ -1,3 +1,4 @@
+use crate::language::{Language, localized};
 use crate::{
     auth,
     database::User,
@@ -9,14 +10,24 @@ use crate::{
     },
     state::AppState,
 };
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::{
+    ffi::OsString,
     io::{self, BufRead, Read, Write},
     path::PathBuf,
 };
 use zeroize::Zeroizing;
+
+macro_rules! localized_println {
+    ($english:literal, $french:literal, $($argument:expr),+ $(,)?) => {
+        match Language::current() {
+            Language::En => println!($english, $($argument),+),
+            Language::Fr => println!($french, $($argument),+),
+        }
+    };
+}
 
 pub use crate::backup::BackupCommand;
 pub use crate::migration::MigrationCommand;
@@ -25,11 +36,87 @@ pub use crate::migration::MigrationCommand;
 #[command(
     name = "litecloud-server",
     version,
-    about = "Stockage personnel et serveur WebDAV"
+    about = "Personal file storage and WebDAV server"
 )]
 pub struct Arguments {
+    #[arg(
+        long,
+        global = true,
+        value_enum,
+        default_value = "en",
+        help = "Message language"
+    )]
+    pub lang: Language,
+
     #[command(subcommand)]
     pub command: Option<Command>,
+}
+
+impl Arguments {
+    pub fn parse_localized() -> Self {
+        let arguments: Vec<_> = std::env::args_os().collect();
+        let language = language_for_help(&arguments);
+        let matches = localized_help(Self::command(), language)
+            .try_get_matches_from(arguments)
+            .unwrap_or_else(|error| {
+                if language == Language::Fr && error.kind() == clap::error::ErrorKind::DisplayHelp {
+                    let text = error
+                        .to_string()
+                        .replace("Arguments:", "Arguments :")
+                        .replace("Options:", "Options :")
+                        .replace("Commandes:", "Commandes :")
+                        .replace("[default:", "[par défaut :")
+                        .replace("[possible values:", "[valeurs possibles :")
+                        .replace(
+                            "Print this message or the help of the given subcommand(s)",
+                            "Afficher ce message ou l’aide d’une sous-commande",
+                        )
+                        .replace("Print help", "Afficher l’aide")
+                        .replace("Print version", "Afficher la version");
+                    print!("{text}");
+                    std::process::exit(0);
+                }
+                error.exit()
+            });
+        Self::from_arg_matches(&matches).unwrap_or_else(|error| error.exit())
+    }
+}
+
+fn language_for_help(arguments: &[OsString]) -> Language {
+    let mut options = arguments.iter().skip(1);
+    while let Some(value) = options.next() {
+        if value == "--" {
+            break;
+        }
+        if value == "--lang=fr"
+            || (value == "--lang" && options.next().is_some_and(|value| value == "fr"))
+        {
+            return Language::Fr;
+        }
+    }
+    Language::En
+}
+
+fn localized_help(mut command: clap::Command, language: Language) -> clap::Command {
+    if let Some(about) = command.get_about() {
+        let description = about.to_string();
+        if let Some(translation) = crate::language::help_translation(&description, language) {
+            command = command.about(translation);
+        }
+    }
+    if language == Language::Fr {
+        command = command.subcommand_help_heading("Commandes").help_template(
+            "{before-help}{about-with-newline}\nUtilisation : {usage}\n\n{all-args}{after-help}",
+        );
+        if command.get_name() == "litecloud-server" {
+            command = command.mut_arg("lang", |arg| arg.help("Langue des messages"));
+        } else if command.get_name() == "prepare" {
+            command = command.mut_arg("fallback_quota_gib", |arg| {
+                arg.help("Plafond pour les comptes Nextcloud sans quota fini")
+            });
+        }
+    }
+    command.mut_subcommands(|subcommand| localized_help(subcommand, language))
 }
 #[derive(Subcommand)]
 pub enum Command {
@@ -121,14 +208,18 @@ pub async fn run(state: AppState, command: Command) -> Result<()> {
                     .map_err(|_| AppError::internal())?;
                 println!();
             } else if report.dry_run {
-                println!(
+                localized_println!(
+                    "Dry run: {} entries to reindex, {} obsolete entries to remove.",
                     "Simulation : {} entrées à réindexer, {} entrées obsolètes à retirer.",
-                    report.entries, report.removed
+                    report.entries,
+                    report.removed
                 );
             } else {
-                println!(
+                localized_println!(
+                    "{} entries reindexed, {} obsolete entries removed.",
                     "{} entrées réindexées ; {} entrées obsolètes retirées.",
-                    report.entries, report.removed
+                    report.entries,
+                    report.removed
                 );
             }
             Ok(())
@@ -143,7 +234,8 @@ pub async fn run_backup(command: BackupCommand) -> Result<()> {
         serde_json::to_writer(io::stdout().lock(), &report).map_err(|_| AppError::internal())?;
         println!();
     } else {
-        println!(
+        localized_println!(
+            "Operation complete: {} files, {} folders, {} bytes, {} access grants revoked.",
             "Opération terminée : {} fichiers, {} dossiers, {} octets ; {} accès révoqués.",
             report.stats.files,
             report.stats.directories,
@@ -162,26 +254,39 @@ pub async fn run_migration(command: MigrationCommand) -> Result<()> {
             .map_err(|_| AppError::internal())?;
         println!();
     } else if report.operation == "import" {
-        println!(
+        localized_println!(
+            "Import complete: {} files, {} folders, {} bytes. Verify access before activating accounts with users enable.",
             "Import terminé : {} fichiers, {} dossiers, {} octets. Comptes inactifs ; utilisez users enable après vérification de leurs accès.",
-            report.totals.files, report.totals.directories, report.totals.bytes
+            report.totals.files,
+            report.totals.directories,
+            report.totals.bytes
         );
     } else if report.operation == "move-complete" {
-        println!(
+        localized_println!(
+            "Move complete without copying file contents: {} files, {} folders, {} bytes. Verify access before activating accounts with users enable.",
             "Déplacement terminé sans copie des contenus : {} fichiers, {} dossiers, {} octets. Comptes inactifs ; vérifiez leurs accès avant users enable.",
-            report.totals.files, report.totals.directories, report.totals.bytes
+            report.totals.files,
+            report.totals.directories,
+            report.totals.bytes
         );
     } else if report.operation == "move-returned" {
         println!(
-            "Fichiers rendus à Nextcloud ; LiteCloud reste bloqué. Réindexez Nextcloud avant de réactiver ses clients."
+            "{}",
+            localized(
+                "Fichiers rendus à Nextcloud ; LiteCloud reste bloqué. Réindexez Nextcloud avant de réactiver ses clients."
+            )
         );
     } else if report.operation == "move-dry-run" {
-        println!(
+        localized_println!(
+            "Move dry run: {} files, {} folders, {} bytes. Files and permissions were preserved.",
             "Simulation du déplacement : {} fichiers, {} dossiers, {} octets. Aucun fichier déplacé ni permission changée.",
-            report.totals.files, report.totals.directories, report.totals.bytes
+            report.totals.files,
+            report.totals.directories,
+            report.totals.bytes
         );
     } else {
-        println!(
+        localized_println!(
+            "Inventory only: {} files, {} folders, {} bytes, {} quotas exceeded. No accounts or files were imported.",
             "Inventaire uniquement : {} fichiers, {} dossiers, {} octets ; {} quotas dépassés. Aucun compte ni fichier importé.",
             report.totals.files,
             report.totals.directories,
@@ -205,7 +310,7 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
             let user = state
                 .create_user(username, read_password(password_stdin)?, quota)
                 .await?;
-            println!("Compte {} créé.", user.username);
+            localized_println!("Account {} created.", "Compte {} créé.", user.username);
         }
         UserCommand::Password {
             username,
@@ -233,7 +338,10 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                     Ok(())
                 })
                 .await?;
-            println!("Mot de passe remplacé ; sessions et appareils révoqués. Compte activé.");
+            println!(
+                "{}",
+                localized("Mot de passe remplacé ; sessions et appareils révoqués. Compte activé.")
+            );
         }
         UserCommand::Enable { username } => {
             state
@@ -255,7 +363,7 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                     Ok(())
                 })
                 .await?;
-            println!("Compte activé ; mot de passe conservé.");
+            println!("{}", localized("Compte activé ; mot de passe conservé."));
         }
         UserCommand::Disable { username } => {
             state
@@ -273,7 +381,7 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                     Ok(())
                 })
                 .await?;
-            println!("Compte désactivé ; fichiers conservés.");
+            println!("{}", localized("Compte désactivé ; fichiers conservés."));
         }
         UserCommand::Admin { username, remove } => {
             state
@@ -281,7 +389,10 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                 .call(move |db| crate::admin::set_role(db, &username, !remove))
                 .await?;
             println!(
-                "Rôle administrateur modifié ; sessions web révoquées. L'accès admin exige le 2FA."
+                "{}",
+                localized(
+                    "Rôle administrateur modifié ; sessions web révoquées. L'accès admin exige le 2FA."
+                )
             );
         }
         UserCommand::ResetTotp { username } => {
@@ -290,7 +401,10 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                 .call(move |db| crate::mfa::reset(db, &username))
                 .await?;
             println!(
-                "2FA réinitialisé ; sessions et appareils révoqués. Le statut admin reste soumis à une nouvelle configuration 2FA."
+                "{}",
+                localized(
+                    "2FA réinitialisé ; sessions et appareils révoqués. Le statut admin reste soumis à une nouvelle configuration 2FA."
+                )
             );
         }
         UserCommand::List => {
@@ -306,8 +420,16 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                 })
                 .await?;
             for (username, enabled, admin, mfa) in users {
-                let status = if enabled { "actif" } else { "inactif" };
-                let role = if admin { "admin" } else { "utilisateur" };
+                let status = if enabled {
+                    localized("actif")
+                } else {
+                    localized("inactif")
+                };
+                let role = if admin {
+                    "admin"
+                } else {
+                    localized("utilisateur")
+                };
                 let factor = if mfa {
                     "2FA activé"
                 } else {
@@ -346,7 +468,10 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                 let file = options.open(path)?;
                 serde_json::to_writer_pretty(&file, &manifest).map_err(|_| AppError::internal())?;
                 file.sync_all()?;
-                println!("Identités exportées sans mot de passe ni jeton.");
+                println!(
+                    "{}",
+                    localized("Identités exportées sans mot de passe ni jeton.")
+                );
             } else {
                 serde_json::to_writer_pretty(io::stdout().lock(), &manifest)
                     .map_err(|_| AppError::internal())?;
@@ -365,7 +490,10 @@ async fn users(state: &AppState, command: UserCommand) -> Result<()> {
                     Ok(())
                 })
                 .await?;
-            println!("Toutes les sessions et tous les appareils ont été révoqués.");
+            println!(
+                "{}",
+                localized("Toutes les sessions et tous les appareils ont été révoqués.")
+            );
         }
         UserCommand::Import { manifest } => import_users(state, manifest).await?,
     }
@@ -381,11 +509,13 @@ fn read_password(stdin: bool) -> Result<Zeroizing<String>> {
         }
         return Ok(password);
     }
-    let password = prompt_password(&format!(
-        "Mot de passe ({MIN_PASSWORD_CHARACTERS} caractères minimum) : "
-    ))?;
+    let prompt = match Language::current() {
+        Language::En => format!("Password (at least {MIN_PASSWORD_CHARACTERS} characters): "),
+        Language::Fr => format!("Mot de passe ({MIN_PASSWORD_CHARACTERS} caract?res minimum) : "),
+    };
+    let password = prompt_password(&prompt)?;
     validate_password(&password)?;
-    let confirmation = prompt_password("Confirmer : ")?;
+    let confirmation = prompt_password(Language::current().pick("Confirm: ", "Confirmer : "))?;
     if *password != *confirmation {
         return Err(AppError::bad_request("Les mots de passe diffèrent."));
     }
@@ -436,7 +566,10 @@ async fn import_users(state: &AppState, path: PathBuf) -> Result<()> {
         })
         .await?;
     println!(
-        "Comptes importés inactifs. Utilisez users password pour attribuer de nouveaux accès."
+        "{}",
+        localized(
+            "Comptes importés inactifs. Utilisez users password pour attribuer de nouveaux accès."
+        )
     );
     Ok(())
 }

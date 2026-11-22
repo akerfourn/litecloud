@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import type { RefObject } from 'preact';
 import { Icon } from './icons';
 
@@ -7,12 +8,13 @@ interface AdminConfirmationProps {
 }
 
 export function AdminConfirmation({ busy, inputRef }: AdminConfirmationProps) {
+  useLanguage();
   return (
     <div className="admin-confirmation">
       <label>
         <span className="admin-confirmation-label">
           <Icon name="shield" />
-          Confirmer avec le 2FA
+          {translate('Confirm with 2FA', 'Confirmer avec le 2FA')}
         </span>
         <input
           ref={inputRef}
@@ -30,8 +32,10 @@ export function AdminConfirmation({ busy, inputRef }: AdminConfirmationProps) {
         />
       </label>
       <p id="admin-confirmation-help" className="muted">
-        Saisissez un nouveau code à 6 chiffres de votre application d’authentification pour
-        enregistrer cette modification.
+        {translate(
+          'Enter a fresh 6-digit code from your authenticator to save this change.',
+          'Saisissez un nouveau code à 6 chiffres de votre application d’authentification pour enregistrer cette modification.',
+        )}
       </p>
     </div>
   );

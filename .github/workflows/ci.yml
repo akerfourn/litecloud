@@ -44,6 +44,7 @@ jobs:
           cp -r frontend/dist target/package/dist
           cp deploy/Caddyfile deploy/litecloud.service deploy/nginx-litecloud.conf target/package/
           cp -r docs target/package/docs
+          cp README.md README.fr.md LICENSE target/package/
           tar -czf target/litecloud-linux.tar.gz -C target/package .
       - name: Upload Linux package
         if: matrix.os == 'ubuntu-latest'

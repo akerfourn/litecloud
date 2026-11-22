@@ -22,6 +22,119 @@ const ORIGIN: &str = "http://127.0.0.1:5173";
 const PASSWORD: &str = "fixture-password-1234";
 
 #[tokio::test]
+async fn test_account_language_should_persist_across_sessions_and_allow_inheritance() {
+    let fixture = Fixture::new(100000).await;
+    let cookie = fixture.login("alice").await;
+    let write = [
+        ("origin", ORIGIN),
+        ("x-litecloud-request", "1"),
+        ("content-type", "application/json"),
+    ];
+    let endpoint = "/api/v1/auth/language";
+
+    let invalid = fixture
+        .send(
+            "PATCH",
+            endpoint,
+            &cookie,
+            &write,
+            r#"{"preferred_language":"de"}"#,
+        )
+        .await;
+    assert_eq!(invalid.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let missing = fixture.send("PATCH", endpoint, &cookie, &write, "{}").await;
+    assert_eq!(missing.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let forbidden = fixture
+        .send(
+            "PATCH",
+            endpoint,
+            &cookie,
+            &[],
+            r#"{"preferred_language":"fr"}"#,
+        )
+        .await;
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    let saved = fixture
+        .send(
+            "PATCH",
+            endpoint,
+            &cookie,
+            &write,
+            r#"{"preferred_language":"fr"}"#,
+        )
+        .await;
+    assert_eq!(saved.status(), StatusCode::NO_CONTENT);
+
+    let other_session = fixture.login("alice").await;
+    let restored = json_body(
+        fixture
+            .send("GET", "/api/v1/auth/me", &other_session, &[], "")
+            .await,
+    )
+    .await;
+    assert_eq!(restored["preferred_language"], "fr");
+    let bob = fixture.login("bob").await;
+    let other_account =
+        json_body(fixture.send("GET", "/api/v1/auth/me", &bob, &[], "").await).await;
+    assert_eq!(other_account.get("preferred_language"), Some(&Value::Null));
+
+    let reset = fixture
+        .send(
+            "PATCH",
+            endpoint,
+            &other_session,
+            &write,
+            r#"{"preferred_language":null}"#,
+        )
+        .await;
+    assert_eq!(reset.status(), StatusCode::NO_CONTENT);
+    let inherited = json_body(
+        fixture
+            .send("GET", "/api/v1/auth/me", &cookie, &[], "")
+            .await,
+    )
+    .await;
+    assert_eq!(inherited.get("preferred_language"), Some(&Value::Null));
+}
+
+#[tokio::test]
+async fn test_http_errors_should_follow_each_requests_preferred_language() {
+    let fixture = Fixture::new(100000).await;
+    for (accept, expected_language, expected_error) in [
+        ("", "en", "Authentication required or credentials invalid."),
+        (
+            "fr-CA,en;q=0.5",
+            "fr",
+            "Authentification requise ou accès invalide.",
+        ),
+        (
+            "fr;q=0.3,en;q=0.8",
+            "en",
+            "Authentication required or credentials invalid.",
+        ),
+        (
+            "fr;q=0,es",
+            "en",
+            "Authentication required or credentials invalid.",
+        ),
+    ] {
+        let response = fixture
+            .send(
+                "GET",
+                "/api/v1/auth/me",
+                "",
+                &[("accept-language", accept)],
+                "",
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()["content-language"], expected_language);
+        assert_eq!(response.headers()["vary"], "Accept-Language");
+        assert_eq!(json_body(response).await["error"], expected_error);
+    }
+}
+
+#[tokio::test]
 async fn test_range_download_should_reject_a_stale_if_match_before_returning_any_file_bytes() {
     let fixture = Fixture::new(100000).await;
     let cookie = fixture.login("alice").await;
@@ -74,7 +187,7 @@ async fn test_range_download_should_reject_a_stale_if_match_before_returning_any
     assert!(
         String::from_utf8(bytes(stale).await)
             .unwrap()
-            .contains("Le fichier a changé")
+            .contains("The file changed")
     );
 }
 #[path = "http/authentication.rs"]
@@ -427,7 +540,7 @@ async fn test_password_should_accept_eight_characters_and_reject_shorter_changes
         json_body(rejected).await["error"]
             .as_str()
             .expect("validation message")
-            .contains("8 caractères")
+            .contains("8 characters")
     );
     assert_eq!(
         fixture
@@ -738,7 +851,7 @@ async fn test_login_flow_should_reject_ambiguous_poll_tokens_without_consuming_t
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
         json_body(response).await["error"],
-        "Paramètre de connexion absent ou ambigu."
+        "Missing or ambiguous login parameter."
     );
     let duplicate = format!("{path}&token={token}");
     assert_eq!(

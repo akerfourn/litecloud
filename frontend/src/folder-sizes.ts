@@ -1,3 +1,4 @@
+import { translate } from './language';
 import { formatSize, type FileEntry, type FolderSize } from './api';
 
 export function isSizePending(entry: FileEntry): boolean {
@@ -10,7 +11,7 @@ export function hasSize(entry: FileEntry): boolean {
 
 export function sizeLabel(entry: FileEntry): string {
   if (!hasSize(entry)) {
-    return 'Calcul en cours…';
+    return translate('Calculating…', 'Calcul en cours…');
   }
   if (entry.size_status === 'stale') return `≈ ${formatSize(entry.size)}`;
   return formatSize(entry.size);
@@ -18,8 +19,15 @@ export function sizeLabel(entry: FileEntry): string {
 
 export function sizeTitle(entry: FileEntry): string | undefined {
   if (!isSizePending(entry)) return undefined;
-  if (entry.size_status === 'stale') return 'Dernière taille calculée ; mise à jour en cours.';
-  return 'La taille de ce dossier est calculée progressivement en arrière-plan.';
+  if (entry.size_status === 'stale')
+    return translate(
+      'Last calculated size, updating in the background.',
+      'Dernière taille calculée ; mise à jour en cours.',
+    );
+  return translate(
+    'The folder size is calculated in the background.',
+    'La taille de ce dossier est calculée progressivement en arrière-plan.',
+  );
 }
 
 export function mergeFolderSizes(entries: FileEntry[], sizes: FolderSize[]): FileEntry[] {

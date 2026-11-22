@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { Icon } from './icons';
 import { useFolderDrop, type FileDrag } from './use-file-move';
 
@@ -12,6 +13,7 @@ function Crumb({
   onOpen: (path: string) => void;
   drag: FileDrag;
 }) {
+  useLanguage();
   const target = useFolderDrop(path, drag);
   function open() {
     onOpen(path);
@@ -35,16 +37,17 @@ export function Breadcrumbs({
   onOpen: (path: string) => void;
   drag: FileDrag;
 }) {
+  useLanguage();
   const target = useFolderDrop('', drag);
   function root() {
     onOpen('');
   }
   const segments = path.split('/').filter((part) => part !== '');
   return (
-    <nav className="breadcrumbs" aria-label="Emplacement actuel">
+    <nav className="breadcrumbs" aria-label={translate('Current location', 'Emplacement actuel')}>
       <button onClick={root} data-drop-target={target.highlighted} {...target.events}>
         <Icon name="files" />
-        Mes fichiers
+        {translate('My files', 'Mes fichiers')}
       </button>
       {segments.map((part, index) => (
         <Crumb

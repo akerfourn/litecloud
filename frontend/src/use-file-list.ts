@@ -1,3 +1,4 @@
+import { translate } from './language';
 import { useEffect } from 'preact/hooks';
 import { api, errorMessage, type FileEntry, type FolderSize } from './api';
 import { isSizePending, mergeFolderSizes } from './folder-sizes';
@@ -41,7 +42,12 @@ export function useFileList(
         scheduleSizes(nextDelay);
       } catch (error: unknown) {
         if (!controller.signal.aborted) {
-          setError(`Actualisation des tailles interrompue : ${errorMessage(error)}`);
+          setError(
+            translate(
+              `Could not refresh folder sizes: ${errorMessage(error)}`,
+              `Actualisation des tailles interrompue : ${errorMessage(error)}`,
+            ),
+          );
         }
       }
     }

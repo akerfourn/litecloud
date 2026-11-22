@@ -20,7 +20,7 @@ it('preserves the HTTP status when a reverse proxy returns a non-JSON error', as
 
 describe('fetchServerInfo', () => {
   it('should return server information when the API payload is valid', async () => {
-    const info = { name: 'LiteCloud', version: '0.1.0' };
+    const info = { name: 'LiteCloud', version: '0.1.0', default_language: 'fr' };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(info)));
 
     const result = await fetchServerInfo(new AbortController().signal);
@@ -32,7 +32,7 @@ describe('fetchServerInfo', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 503 })));
 
     await expect(fetchServerInfo(new AbortController().signal)).rejects.toThrow(
-      'Le serveur a retourné une erreur HTTP 503.',
+      'The server returned HTTP 503.',
     );
   });
 
@@ -40,7 +40,7 @@ describe('fetchServerInfo', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ name: 'LiteCloud' })));
 
     await expect(fetchServerInfo(new AbortController().signal)).rejects.toThrow(
-      'La réponse du serveur est invalide.',
+      'Invalid server response.',
     );
   });
 

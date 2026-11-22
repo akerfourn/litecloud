@@ -10,6 +10,7 @@
     "node": ">=24.15.0 <25",
     "npm": ">=11 <12"
   },
+  "license": "MIT",
   "name": "litecloud",
   "overrides": {
     "minimatch": "11.0.1"

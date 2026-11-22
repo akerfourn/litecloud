@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useState } from 'preact/hooks';
 import { api, errorMessage, formString, formatSize, post } from './api';
 import { type AccountLink, linkExpiry } from './account-links';
@@ -5,6 +6,7 @@ import { Icon } from './icons';
 import './account-access.css';
 
 export default function AccountAccess({ token }: { token: string | null }) {
+  useLanguage();
   const [link, setLink] = useState<AccountLink | null>(null);
   const [loading, setLoading] = useState(token !== null);
   const [error, setError] = useState('');
@@ -38,7 +40,7 @@ export default function AccountAccess({ token }: { token: string | null }) {
     const form = event.currentTarget;
     const data = new FormData(form);
     if (data.get('password') !== data.get('confirm')) {
-      setError('Les mots de passe diffèrent.');
+      setError(translate('Passwords do not match.', 'Les mots de passe diffèrent.'));
       return;
     }
     setBusy(true);
@@ -57,46 +59,63 @@ export default function AccountAccess({ token }: { token: string | null }) {
       setBusy(false);
     }
   }
-  let title = 'Ouvrir votre accès';
-  let explanation =
-    'Ce lien ne contient pas de jeton valide. Rouvrez le lien complet transmis par l’administrateur.';
+  let title = translate('Open your account link', 'Ouvrir votre accès');
+  let explanation = translate(
+    'This link has no valid token. Open the full link your administrator sent you.',
+    'Ce lien ne contient pas de jeton valide. Rouvrez le lien complet transmis par l’administrateur.',
+  );
   if (token !== null)
-    explanation = 'Si ce lien n’est plus valide, demandez un nouveau lien à l’administrateur.';
+    explanation = translate(
+      'If this link has expired, ask your administrator for a new one.',
+      'Si ce lien n’est plus valide, demandez un nouveau lien à l’administrateur.',
+    );
   let content = <p>{explanation}</p>;
   if (loading)
     content = (
       <p role="status">
-        <span className="spinner" /> Vérification du lien…
+        <span className="spinner" />
+        {translate(' Checking the link…', ' Vérification du lien…')}
       </p>
     );
   if (link !== null) {
-    title = 'Choisir mon mot de passe';
-    explanation =
-      'Le nouveau mot de passe déconnectera les sessions et les applications, et révoquera les liens publics. Vos fichiers et votre double authentification sont conservés.';
-    let button = 'Remplacer mon mot de passe';
+    title = translate('Choose a password', 'Choisir mon mot de passe');
+    explanation = translate(
+      'Your new password will sign out sessions and apps and revoke public links. Your files and two-factor authentication will be retained.',
+      'Le nouveau mot de passe déconnectera les sessions et les applications, et révoquera les liens publics. Vos fichiers et votre double authentification sont conservés.',
+    );
+    let button = translate('Replace my password', 'Remplacer mon mot de passe');
     if (link.purpose === 'invite') {
-      title = 'Bienvenue sur votre cloud';
-      explanation = `Créez votre accès personnel avec un quota de ${formatSize(link.quota)}. Votre mot de passe restera privé.`;
-      button = 'Créer mon compte';
+      title = translate('Welcome to LiteCloud', 'Bienvenue sur votre cloud');
+      explanation = translate(
+        `Create your account with a quota of ${formatSize(link.quota)}. Your password stays private.`,
+        `Créez votre accès personnel avec un quota de ${formatSize(link.quota)}. Votre mot de passe restera privé.`,
+      );
+      button = translate('Create my account', 'Créer mon compte');
     }
     let secondFactor = null;
     if (link.second_factor_required)
       secondFactor = (
         <label>
-          Code 2FA ou code de secours
+          {translate('2FA or recovery code', 'Code 2FA ou code de secours')}
           <input name="code" autoComplete="one-time-code" maxLength={64} required disabled={busy} />
-          <span className="muted">Votre compte reste protégé par son second facteur.</span>
+          <span className="muted">
+            {translate(
+              'Your account remains protected by two-factor authentication.',
+              'Votre compte reste protégé par son second facteur.',
+            )}
+          </span>
         </label>
       );
     content = (
       <>
         <p className="notice">
-          Compte : <strong>{link.username}</strong>
+          {translate('Account: ', 'Compte : ')}
+          <strong>{link.username}</strong>
         </p>
         <p className="muted">{explanation}</p>
         <form onSubmit={submit}>
           <label>
-            Nouveau mot de passe
+            {translate('New password', 'Nouveau mot de passe')}
             <input
               name="password"
               type="password"
@@ -108,7 +127,7 @@ export default function AccountAccess({ token }: { token: string | null }) {
             />
           </label>
           <label>
-            Confirmer le mot de passe
+            {translate('Confirm password', 'Confirmer le mot de passe')}
             <input
               name="confirm"
               type="password"
@@ -125,21 +144,24 @@ export default function AccountAccess({ token }: { token: string | null }) {
           </button>
         </form>
         <p className="muted access-link-expiry">
-          Lien valable jusqu’au {linkExpiry(link.expires_at)}.
+          {translate('Link valid until ', 'Lien valable jusqu’au ')}
+          {linkExpiry(link.expires_at)}.
         </p>
       </>
     );
   }
   if (done) {
-    title = 'Votre mot de passe est enregistré';
+    title = translate('Your password has been saved', 'Votre mot de passe est enregistré');
     content = (
       <>
         <p>
-          Vous pouvez maintenant vous connecter avec votre identifiant et votre nouveau mot de
-          passe.
+          {translate(
+            'You can now sign in with your username and new password.',
+            'Vous pouvez maintenant vous connecter avec votre identifiant et votre nouveau mot de passe.',
+          )}
         </p>
         <a className="button primary" href="/">
-          Revenir à l’accueil
+          {translate('Back to home', 'Revenir à l’accueil')}
         </a>
       </>
     );

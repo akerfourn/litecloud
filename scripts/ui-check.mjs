@@ -191,6 +191,8 @@ const uploads = [];
 const chunkUploads = new Map();
 const chunkRequests = [];
 let loggedIn = true;
+let preferredLanguage = null;
+let defaultLanguage = 'en';
 let mfaEnabled = false;
 const assetRequests = [];
 const adminUpdates = [];
@@ -250,6 +252,7 @@ function sessionUser() {
     is_admin: true,
     two_factor_enabled: mfaEnabled,
     can_admin: mfaEnabled,
+    preferred_language: preferredLanguage,
   };
 }
 const csp = readFileSync(join(root, 'server', 'src', 'security-policy.txt'), 'utf8').trim();
@@ -538,7 +541,20 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (url.pathname === '/api/v1/server') {
-    json({ name: 'LiteCloud', version: '0.10.0' });
+    json({ name: 'LiteCloud', version: '0.10.0', default_language: defaultLanguage });
+    return;
+  }
+  if (url.pathname === '/api/v1/admin/language' && request.method === 'PATCH') {
+    if (!loggedIn || !mfaEnabled || request.headers['x-litecloud-admin-code'] !== '654321') {
+      json({ error: 'Code invalide ou déjà utilisé.' }, 403);
+      return;
+    }
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const update = JSON.parse(raw);
+    assert(['en', 'fr'].includes(update.default_language));
+    defaultLanguage = update.default_language;
+    json({ default_language: defaultLanguage });
     return;
   }
   if (url.pathname === '/api/v1/preview-settings') {
@@ -612,6 +628,19 @@ const server = createServer(async (request, response) => {
   }
   if (url.pathname === '/api/v1/auth/me') {
     json(sessionUser(), loggedIn ? 200 : 401);
+    return;
+  }
+  if (url.pathname === '/api/v1/auth/language' && request.method === 'PATCH') {
+    if (!loggedIn) {
+      json({ error: 'Connexion requise.' }, 401);
+      return;
+    }
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+    const update = JSON.parse(raw);
+    assert([null, 'en', 'fr'].includes(update.preferred_language));
+    preferredLanguage = update.preferred_language;
+    response.writeHead(204).end();
     return;
   }
   if (url.pathname === '/api/v1/auth/totp') {
@@ -924,7 +953,9 @@ const server = createServer(async (request, response) => {
       url.pathname === '/' ||
       url.pathname === '/admin' ||
       url.pathname === '/profile' ||
-      url.pathname === '/access'
+      url.pathname === '/access' ||
+      url.pathname === '/shares' ||
+      url.pathname === '/s'
     )
       path = join(dist, 'index.html');
     if (!path.startsWith(dist + sep)) {
@@ -1847,6 +1878,17 @@ try {
   });
   await command('Page.navigate', { url: origin });
   await ready("document.querySelectorAll('tbody tr').length === 7");
+  assert.equal(await evaluate('document.documentElement.lang'), 'en');
+  await evaluate(`(() => {
+    const selector = document.querySelector('.language-select');
+    selector.value = 'fr';
+    selector.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await ready("document.documentElement.lang === 'fr'");
+  assert.equal(preferredLanguage, 'fr');
+  assert.equal(await evaluate("localStorage.getItem('litecloud-language')"), null);
+  assert.equal(await evaluate("document.querySelector('h1').textContent.trim()"), 'Mes fichiers.');
+  await evaluate("localStorage.setItem('litecloud-language', 'fr')");
   assert.equal(
     await evaluate(
       "document.querySelector('.main-navigation').textContent.includes('Administration')",
@@ -2948,6 +2990,43 @@ try {
     2,
   );
   assert.equal(chunkRequests.filter((request) => request.method === 'MOVE').length, 1);
+
+  await command('Page.navigate', { url: `${origin}/admin` });
+  await ready("document.querySelector('#instance-language-heading') !== null");
+  await evaluate(
+    'document.querySelector(\'[aria-label="Modifier la langue de l’instance"]\').click()',
+  );
+  await ready("document.querySelector('dialog[open] [name=default_language]') !== null");
+  await evaluate(`(() => {
+    const form = document.querySelector('dialog[open] form');
+    form.elements.default_language.value = 'fr';
+    form.elements['admin-code'].value = '654321';
+    form.requestSubmit();
+  })()`);
+  await ready("document.querySelector('dialog[open]') === null");
+  assert.equal(defaultLanguage, 'fr');
+  await evaluate(`(() => {
+    const selector = document.querySelector('.workspace-header .language-select');
+    selector.value = 'en';
+    selector.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await ready("document.documentElement.lang === 'en'");
+  assert.equal(preferredLanguage, 'en');
+  await reloadPage();
+  await ready("document.querySelector('#instance-language-heading') !== null");
+  assert.equal(await evaluate('document.documentElement.lang'), 'en');
+  await evaluate(`(() => {
+    const selector = document.querySelector('.workspace-header .language-select');
+    selector.value = '';
+    selector.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await ready("document.documentElement.lang === 'fr'");
+  assert.equal(preferredLanguage, null);
+  loggedIn = false;
+  await evaluate("localStorage.removeItem('litecloud-language')");
+  await command('Page.navigate', { url: origin });
+  await ready("document.querySelector('.login-form') !== null");
+  assert.equal(await evaluate('document.documentElement.lang'), 'fr');
   assert.deepEqual(exceptions, [], 'No unhandled JavaScript exception during UI checks');
   console.log(`UI checks passed. Fictional-data screenshots: ${output}`);
 } catch (error) {

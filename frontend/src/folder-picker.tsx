@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, type FileEntry } from './api';
 import { isInsideSource } from './file-transfer';
@@ -14,6 +15,7 @@ interface FolderNodeProps {
 }
 
 function FolderNode({ path, name, source, selected, onSelect, cache }: FolderNodeProps) {
+  useLanguage();
   const blocked = isInsideSource(source, path);
   const [expanded, setExpanded] = useState(
     !blocked && (path === '' || path === selected || selected.startsWith(`${path}/`)),
@@ -71,7 +73,7 @@ function FolderNode({ path, name, source, selected, onSelect, cache }: FolderNod
     if (loading)
       contents = (
         <li className="folder-tree-status" role="status">
-          Chargement…
+          {translate('Loading…', 'Chargement…')}
         </li>
       );
     else if (error !== '')
@@ -81,12 +83,14 @@ function FolderNode({ path, name, source, selected, onSelect, cache }: FolderNod
             {error}
           </p>
           <button type="button" onClick={reload}>
-            Réessayer
+            {translate('Try again', 'Réessayer')}
           </button>
         </li>
       );
     else if (folders !== null && folders.length === 0)
-      contents = <li className="folder-tree-status">Aucun sous-dossier</li>;
+      contents = (
+        <li className="folder-tree-status">{translate('No subfolders', 'Aucun sous-dossier')}</li>
+      );
     else if (folders !== null)
       contents = folders
         .slice(0, limit)
@@ -106,12 +110,12 @@ function FolderNode({ path, name, source, selected, onSelect, cache }: FolderNod
       next = (
         <li>
           <button type="button" onClick={more}>
-            Afficher la suite
+            {translate('Show more', 'Afficher la suite')}
           </button>
         </li>
       );
     children = (
-      <ul aria-label={`Sous-dossiers de ${name}`}>
+      <ul aria-label={translate(`Subfolders of ${name}`, `Sous-dossiers de ${name}`)}>
         {contents}
         {next}
       </ul>
@@ -126,7 +130,7 @@ function FolderNode({ path, name, source, selected, onSelect, cache }: FolderNod
           onClick={toggle}
           disabled={blocked}
           aria-expanded={expanded}
-          aria-label={`Sous-dossiers de ${name}`}
+          aria-label={translate(`Subfolders of ${name}`, `Sous-dossiers de ${name}`)}
         >
           <Icon name="chevron" />
         </button>
@@ -136,7 +140,7 @@ function FolderNode({ path, name, source, selected, onSelect, cache }: FolderNod
           onClick={select}
           disabled={blocked}
           aria-pressed={selected === path}
-          title={path || 'Mes fichiers'}
+          title={path || translate('My files', 'Mes fichiers')}
         >
           <Icon name="folder" />
           <span>{name}</span>
@@ -157,13 +161,17 @@ export function FolderPicker({
   selected: string;
   onSelect: (directory: string) => void;
 }) {
+  useLanguage();
   const cache = useRef(new Map<string, FileEntry[]>());
   return (
     <div className="folder-picker">
-      <ul className="folder-tree" aria-label="Dossiers de destination">
+      <ul
+        className="folder-tree"
+        aria-label={translate('Destination folders', 'Dossiers de destination')}
+      >
         <FolderNode
           path=""
-          name="Mes fichiers"
+          name={translate('My files', 'Mes fichiers')}
           source={source}
           selected={selected}
           onSelect={onSelect}

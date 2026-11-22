@@ -1,219 +1,131 @@
 # LiteCloud
 
-Un stockage personnel pour un petit serveur de 1 Go de RAM et une dizaine
-d'utilisateurs. Rust, SQLite et des fichiers ordinaires sur disque ; frontend
-statique en Preact/TypeScript. Aucun Redis, MySQL ou processus Node en
-production.
+[Français](README.fr.md)
 
-**État : première version fonctionnelle, à valider avec les clients réels.** Le
-web et WebDAV utilisent les mêmes opérations et contrôles d'accès. La
-compatibilité cible les opérations courantes des applications Nextcloud, pas
-l'ensemble de ses fonctionnalités.
+LiteCloud is a self-hosted file server for small installations. It targets
+around ten users on a Linux server with 1 GiB of RAM. One Rust process serves a
+static Preact/TypeScript web interface, stores metadata in SQLite, and keeps
+user files as ordinary files on disk.
 
-## Fonctions disponibles
+**Status: early, functional, and still being validated in real deployments.**
+Automated tests cover the core file operations and protocol flows. Memory use on
+the target hardware and interoperability with actual Nextcloud desktop and
+mobile clients still need validation.
 
-- Comptes locaux créés par l'administrateur en ligne de commande, mots de passe
-  Argon2id, connexion web et sessions révocables de 24 heures.
-- [Double authentification TOTP et administration](docs/administration.md) :
-  configuration volontaire par QR code, codes de secours, rôle attribué en CLI,
-  gestion des quotas réservée aux sessions administrateur validées avec 2FA.
-- Dossiers, liste, upload, téléchargement avec reprise HTTP, renommage,
-  déplacement et copie de fichiers ou dossiers.
-- Envois web par fragments dès 32 Mio, avec reprises bornées et adaptation aux
-  refus de taille du proxy ; voir le
-  [parcours d'envoi](docs/architecture.md#envois-depuis-le-navigateur).
-- [Tailles récursives des dossiers](docs/folder-sizes.md), calculées par petits
-  lots en arrière-plan et conservées dans SQLite, pour le web et WebDAV.
-- [Totaux de stockage par utilisateur](docs/storage-usage.md), persistants et
-  affichés sans parcours du disque, avec une barre distinguant la corbeille.
-- Corbeille avec sélection multiple, restauration et suppression définitive
-  confirmée, à l'unité ou par lot dans le web. Les versions remplacées sont
-  également conservées dans la corbeille.
-- [Partage public de fichiers par lien](docs/public-shares.md), en lecture
-  seule, avec mot de passe et dates facultatifs, badge sur les fichiers et page
-  **Mes partages**. Création et gestion aussi exposées via l'API OCS Nextcloud.
-- Interface adaptative, thèmes clair/sombre, vues liste/grille, recherche et
-  filtres locaux et version du serveur visible.
-- Page **Mon profil** chargée à la demande : informations du compte en lecture
-  seule, second facteur, appareils connectés et changement de mot de passe.
-- [Invitations et réinitialisations par lien](docs/account-links.md), générées
-  par l'admin avec 2FA, à transmettre manuellement sans service d'email.
-- [Aperçus avec navigation et actions](docs/previews.md), seuils automatiques
-  configurables par les admins, lecteur PDF.js et coloration du code en worker.
-- Lecture audio et vidéo à la demande avec Video.js et accès HTTP par portions,
-  sans réencodage serveur.
-- Déplacement par glisser-déposer sur un dossier ou le fil d'Ariane, avec
-  poignée dédiée au survol ou au focus clavier en vue liste, confirmation et
-  choix de destination dans une arborescence chargée à la demande. Sélecteur de
-  tri adapté aux thèmes et utilisable au clavier.
-- Jetons d'application indépendants et révocables, Login Flow v2 Nextcloud,
-  découverte `/status.php`, capacités OCS et informations utilisateur.
-- WebDAV et téléversements découpés v2, y compris la liste et la suppression de
-  fragments pour reprendre un envoi.
-- SQLite avec migrations, index reconstructible depuis les fichiers et
-  export/import des identités LiteCloud.
-- Sauvegarde complète hors ligne, vérification SHA-256 et restauration vers un
-  stockage neuf avec révocation automatique des anciens accès.
-- Import hors ligne des fichiers locaux Nextcloud vers un stockage neuf, avec
-  simulation et conservation des empreintes bcrypt/Argon2id compatibles.
-- Préparation automatique depuis le snap Nextcloud : mapping, quotas, empreintes
-  et inventaire privé, avec rapport des comptes et dossiers non liés.
-- Déplacement sans copie des contenus sur Linux, journal de reprise privé et
-  retour contrôlé des fichiers actuels vers Nextcloud arrêté.
-- Construction d'un paquet Debian avec frontend, service systemd et
-  configuration persistante ; premier démarrage explicite et redémarrage
-  conditionnel lors des mises à jour.
+## Features
 
-## Premier démarrage local
+- Browse, search, upload, download, move, and copy files and folders in the web
+  interface. Large browser uploads use
+  [resumable chunks](docs/architecture.md#browser-uploads), with bounded retries
+  while the page is open.
+- Restore or permanently delete items in the trash, including previous copies of
+  replaced files. See [folder sizes](docs/folder-sizes.md) and
+  [storage usage](docs/storage-usage.md) for how sizes and quotas are reported.
+- Preview images, text, code, and PDFs, or play audio and video on demand.
+  [Preview limits and supported formats](docs/previews.md).
+- Create [read-only public file links](docs/public-shares.md) with an optional
+  password and validity period. Manage links on the web or through the supported
+  subset of the Nextcloud OCS Share API.
+- Manage local accounts, per-user quotas, independent app passwords,
+  [two-factor authentication](docs/administration.md), and
+  [invitation and recovery links](docs/account-links.md).
+- Use WebDAV and Nextcloud Login Flow v2 with app passwords. See the
+  [compatibility guide](docs/nextcloud-compatibility.md) for supported
+  operations and the client validation checklist.
+- Make and verify [offline backups](docs/backups.md), rebuild the file index
+  from disk, or [migrate local Nextcloud files](docs/migration.md). Linux also
+  supports [migration without a second copy](docs/migration-without-copy.md) on
+  the same filesystem.
 
-Prérequis : Rust stable avec rustfmt/Clippy, Node 24.15+ (24.x), npm 11.x. Les
-dépendances sont verrouillées. Les commandes npm utilisent l'installation Rust
-du `PATH`, ou celle du profil utilisateur. Voir le
-[guide Windows](docs/development.md) si nécessaire.
+## Language
 
-Depuis la racine, **avant de démarrer le backend** :
+Use the header language selector to switch between English and French. When
+signed in, the choice is saved to your account and follows you between browsers.
+Select **Instance default** to inherit the server's setting. Before sign-in, the
+selector saves the choice on that browser.
+
+Administrators can set the default in
+[Administration](docs/administration.md#change-the-instance-language). A new
+instance defaults to English. For CLI messages, use an option such as
+`litecloud-server --lang fr users list`.
+
+## Run locally
+
+Install Rust stable with rustfmt and Clippy, Node 24.15 or later in the 24.x
+series, and npm 11.x. On Windows, use the
+[development guide](docs/development.md) to set up the MSVC toolchain.
+
+From the repository root, create a local account before starting the server:
 
 ```sh
 npm ci
 npm run user:add -- alice
-```
-
-Choisir un mot de passe de 8 caractères minimum, saisi sans affichage. Aucun
-compte ni mot de passe par défaut n'est créé. Le quota initial est de 10 Gio ;
-`npm run user:add -- bob --quota-gib 20` permet de le choisir.
-
-Pour essayer le frontend compilé et le backend ensemble :
-
-```sh
 npm run build
 npm run preview
 ```
 
-Ouvrir <http://127.0.0.1:8080> et se connecter. Les données restent dans
-`data/`, ignoré par Git. Aucun réglage d'environnement n'est nécessaire pour cet
-essai.
+Enter a password of at least eight characters when prompted. LiteCloud creates
+accounts only when requested. The initial quota is 10 GiB. To set it when
+creating an account, use `npm run user:add -- alice --quota-gib 20`.
 
-Pour développer avec rechargement du frontend, dans deux terminaux :
+Open <http://127.0.0.1:8080> and sign in. The local instance uses `data/`, which
+Git ignores. Press Ctrl+C to stop it before running offline commands.
 
-```sh
-npm run dev:server
-```
+For development, run `npm run dev:server` and `npm run dev` in separate
+terminals, then open <http://127.0.0.1:5173>. Vite proxies API and Nextcloud
+routes to the backend on port 8080. Restart the backend after Rust changes.
 
-```sh
-npm run dev
-```
+## Deploy and administer
 
-Ouvrir <http://127.0.0.1:5173>. Relancer le backend après une modification Rust.
-Vite relaie aussi les routes Nextcloud vers le backend. Arrêter `preview` avant
-de lancer le backend de développement pour libérer le port 8080.
+Follow the [Linux deployment guide](docs/deployment.md) to build and install the
+Debian package, configure HTTPS, and start the systemd service. The HTTP server
+listens on loopback. For remote access, configure a reverse proxy and set
+`LITECLOUD_PUBLIC_URL` to its exact HTTPS origin.
 
-## Administration
+[Offline administrative commands](docs/administration.md) take the instance lock
+and require the server to be stopped. On a packaged instance, use
+`sudo litecloud-admin` to load its configuration and run as the service account.
+See the [architecture guide](docs/architecture.md#backup-and-recovery) for
+identity export and index recovery, and the [backup guide](docs/backups.md) for
+a full restore.
 
-Les commandes d'administration utilisent le même stockage et exigent que
-l'instance soit arrêtée. Le verrou évite les écritures concurrentes non
-coordonnées.
+| Variable                     | Purpose                                         |
+| ---------------------------- | ----------------------------------------------- |
+| `LITECLOUD_DATA_DIR`         | Private storage, defaults to `data`             |
+| `LITECLOUD_LISTEN`           | HTTP bind, defaults to `127.0.0.1:8080`         |
+| `LITECLOUD_WEB_DIR`          | Directory containing the built web interface    |
+| `LITECLOUD_PUBLIC_URL`       | Exact origin used by browsers and clients       |
+| `LITECLOUD_MAX_UPLOAD_BYTES` | File size limit, defaults to `1073741824`       |
+| `RUST_LOG`                   | Log filter, defaults to `litecloud_server=info` |
 
-```sh
-npm run user:password -- alice
-npm run cargo -- run --locked -p litecloud-server -- users list
-npm run cargo -- run --locked -p litecloud-server -- users disable alice
-npm run cargo -- run --locked -p litecloud-server -- reindex alice --dry-run
-npm run cargo -- run --locked -p litecloud-server -- reindex alice
-```
+Relative paths resolve from the working directory. Configure environment
+variables explicitly. The web and data directories must be separate and cannot
+contain each other. Without an explicit public URL, the origin is
+`http://127.0.0.1:5173` in Vite development mode, or the listen address when the
+backend serves the web interface. The Debian package uses port 8081 and reads
+`/etc/litecloud/litecloud.env`.
 
-Le remplacement d'un mot de passe révoque les sessions et les appareils du
-compte. En production, utiliser directement le binaire, par exemple
-`litecloud-server users add alice`. Node et Cargo ne sont pas nécessaires.
+## Design and limits
 
-Pour les données complètes : voir les [sauvegardes vérifiées](docs/backups.md)
-et l'[import Nextcloud](docs/migration.md). Les commandes `backup verify`,
-`backup restore` et `migration inspect/import` n'ouvrent pas l'instance courante
-et ne créent pas son répertoire par défaut.
+[Architecture and security](docs/architecture.md) explains the single-process
+design, the storage model, and the resource limits. The web and WebDAV use the
+same core file operations and account isolation.
 
-La réindexation analyse les fichiers sans charger leur contenu en mémoire.
-`--dry-run` simule la reconstruction de l'index et affiche le nombre d'entrées
-présentes et obsolètes. Sans cette option, une transaction unique conserve les
-identifiants existants, ajoute les nouveaux chemins et retire les entrées
-absentes du disque. Un chemin invalide ou illisible annule toute la
-reconstruction. Les comptes inactifs peuvent aussi être réindexés.
+LiteCloud focuses on personal file storage. CalDAV, CardDAV, federation,
+external identity providers, server-side thumbnails, and application-level file
+encryption are outside the supported scope. WebDAV listings are limited to 2,000
+entries and XML responses to 4 MiB. The path depth limit is 32. Uploads in
+progress and the trash count toward quota. A chunked upload needs room for both
+the chunks and the assembled file.
 
-Les ETag sont renouvelés pour provoquer une revérification par les clients, y
-compris après une modification hors ligne de taille et de date identiques.
-Vérifier le dossier et les volumes de données avant l'opération. Le binaire
-accepte `reindex alice --dry-run --json` pour produire un rapport exploitable
-par un script. La simulation concerne l'index ; l'ouverture de l'instance
-conserve son initialisation et son nettoyage habituels des temporaires.
+## Development
 
-## Vérifications
+Run `npm run check` and `npm run build`. See the
+[development guide](docs/development.md) for platform setup, individual checks,
+and the optional browser check. GitHub Actions runs Rust checks on Linux and
+Windows, frontend checks on Linux, and builds Linux artifacts.
 
-```sh
-npm run check
-npm run build
-```
+## License
 
-Les scénarios d'intégration couvrent les parcours fichiers, l'isolation entre
-comptes, CSRF, les chemins, les limites, les sessions, le Login Flow v2 et
-WebDAV. La CI contrôle Linux et Windows et prépare un paquet Linux avec le
-frontend. Une validation avec les versions réelles des applications Nextcloud
-reste requise.
-
-`npm run check:ui`, après le build web, vérifie les vues dans un Chrome déjà
-installé avec un profil temporaire et des données fictives. Il produit des
-captures dans `.cache/ui-check/`, sans utiliser de compte personnel. Voir le
-[guide de développement](docs/development.md) pour ce contrôle facultatif.
-
-## Configuration
-
-| Variable                     | Rôle                                                   |
-| ---------------------------- | ------------------------------------------------------ |
-| `LITECLOUD_DATA_DIR`         | Stockage privé, `data` par défaut                      |
-| `LITECLOUD_LISTEN`           | HTTP sur loopback, `127.0.0.1:8080` par défaut         |
-| `LITECLOUD_WEB_DIR`          | Frontend compilé ; non défini en développement Vite    |
-| `LITECLOUD_PUBLIC_URL`       | Origine exacte du navigateur et des clients            |
-| `LITECLOUD_MAX_UPLOAD_BYTES` | Limite par fichier, 1073741824 par défaut              |
-| `RUST_LOG`                   | Filtre de journaux, `litecloud_server=info` par défaut |
-
-Sans URL explicite, l'origine est `http://127.0.0.1:5173` en développement Vite,
-ou l'adresse d'écoute si le backend sert le frontend. `preview` configure le
-répertoire du frontend pour son processus uniquement.
-
-Les chemins relatifs partent du répertoire courant. Aucun fichier `.env` n'est
-chargé automatiquement. Les répertoires des fichiers privés et du frontend
-doivent être séparés ; leurs imbrications sont refusées.
-
-Avec le paquet Debian, systemd et `sudo litecloud-admin` utilisent
-`/etc/litecloud/litecloud.env`. `npm run package:deb` construit le paquet dans
-Docker sur le PC de développement. Le paquet écoute sur 8081 ; `preview`
-conserve 8080 pour les essais locaux. Voir le [guide Linux](docs/deployment.md)
-pour l'installation, le domaine HTTPS et les mises à jour.
-
-## Client Nextcloud et hébergement
-
-Le serveur HTTP écoute exclusivement en local. L'accès distant passe par un
-reverse proxy HTTPS et exige `LITECLOUD_PUBLIC_URL=https://votre-domaine`.
-L'application Nextcloud reçoit un jeton d'appareil après connexion et
-autorisation dans le navigateur. Le mot de passe principal n'est pas accepté en
-Basic Auth.
-
-Voir le [déploiement Linux](docs/deployment.md), le
-[périmètre Nextcloud](docs/nextcloud-compatibility.md) et les
-[choix d'architecture et de sécurité](docs/architecture.md).
-
-## Limites de cette version
-
-- Pas de partages publics, CalDAV/CardDAV, fédération, chiffrement applicatif,
-  prévisualisations serveur, Login Flow v1 ou intégration d'un annuaire externe.
-- Les propriétés WebDAV personnalisées sont en lecture seule. Pas de verrous DAV
-  ni de protocole de synchronisation différentiel `REPORT`.
-- Réponses limitées à 2000 entrées par dossier/corbeille, profondeur de 32
-  niveaux, et réponse XML de 4 Mio maximum. Les limites sont signalées, jamais
-  tronquées.
-- Les fichiers, archives et fragments temporaires comptent dans le quota. Un
-  assemblage découpé requiert de la marge pour les fragments et le fichier
-  final.
-- L'index se reconstruit ; les comptes et leurs accès exigent une sauvegarde ou
-  un export. Une perte des identifiants de fichiers peut entraîner une
-  resynchronisation.
-- La RAM doit encore être mesurée sur le serveur Linux cible et avec son volume
-  de fichiers. Le bon fonctionnement du protocole ne vaut pas validation de
-  chaque version d'application Nextcloud.
+LiteCloud is distributed under the [MIT License](LICENSE). Bundled third-party
+components retain their own licenses and notices.

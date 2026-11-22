@@ -9,6 +9,6 @@ it('accepts zero, fractional MiB and the configured boundary', () => {
 
 it('rejects missing, non-finite, negative and excessive limits', () => {
   for (const value of ['', ' ', 'Infinity', '-1', 'abc', '4.01']) {
-    expect(() => parsePreviewLimit(value, 4)).toThrow('Saisissez une taille entre 0 et 4 Mio.');
+    expect(() => parsePreviewLimit(value, 4)).toThrow('Enter a size between 0 and 4 MiB.');
   }
 });

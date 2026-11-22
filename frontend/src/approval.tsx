@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useState } from 'preact/hooks';
 import { errorMessage, post } from './api';
 
@@ -10,7 +11,8 @@ export function Approval({
   username: string;
   onCancel: () => void;
 }) {
-  const [clientName, setClientName] = useState('Client Nextcloud');
+  useLanguage();
+  const [clientName, setClientName] = useState(translate('Nextcloud client', 'Client Nextcloud'));
   const [approved, setApproved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -52,35 +54,46 @@ export function Approval({
   if (approved)
     return (
       <section className="login-card">
-        <h1>Connexion autorisée.</h1>
-        <p>Retournez dans votre application Nextcloud pour retrouver vos fichiers.</p>
-        <button onClick={onCancel}>Ouvrir mes fichiers</button>
+        <h1>{translate('Connection approved.', 'Connexion autorisée.')}</h1>
+        <p>
+          {translate(
+            'Return to the Nextcloud app to access your files.',
+            'Retournez dans votre application Nextcloud pour retrouver vos fichiers.',
+          )}
+        </p>
+        <button onClick={onCancel}>{translate('Open my files', 'Ouvrir mes fichiers')}</button>
       </section>
     );
   return (
     <section className="login-card">
-      <p className="eyebrow">Nouvel appareil</p>
-      <h1>Connecter votre application Nextcloud ?</h1>
+      <p className="eyebrow">{translate('New device', 'Nouvel appareil')}</p>
+      <h1>{translate('Connect your Nextcloud app?', 'Connecter votre application Nextcloud ?')}</h1>
       <p className="notice">
-        Appareil annoncé : {clientName}
+        {translate('Device: ', 'Appareil annoncé : ')}
+        {clientName}
         <br />
-        Compte : <strong>{username}</strong>
+        {translate('Account: ', 'Compte : ')}
+        <strong>{username}</strong>
       </p>
       <p>
-        Ce client pourra consulter et modifier vos fichiers. Vous pourrez révoquer son accès dans
-        Mon profil → Sécurité et accès.
+        {translate(
+          'This client can read and modify your files. You can revoke access under My profile → Security and access.',
+          'Ce client pourra consulter et modifier vos fichiers. Vous pourrez révoquer son accès dans Mon profil → Sécurité et accès.',
+        )}
       </p>
       <p>
-        Autorisez cette demande uniquement si vous venez de lancer la connexion depuis votre
-        application.
+        {translate(
+          'Approve only if you started this connection from your Nextcloud app.',
+          'Autorisez cette demande uniquement si vous venez de lancer la connexion depuis votre application.',
+        )}
       </p>
       {errorContent}
       <div className="button-row">
         <button onClick={onCancel} disabled={busy}>
-          Refuser
+          {translate('Deny', 'Refuser')}
         </button>
         <button className="primary" onClick={handleApprove} disabled={busy}>
-          Autoriser l'accès
+          {translate('Approve access', "Autoriser l'accès")}
         </button>
       </div>
     </section>

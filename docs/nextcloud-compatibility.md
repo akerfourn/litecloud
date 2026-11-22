@@ -1,125 +1,97 @@
-# Compatibilité Nextcloud
+# Nextcloud compatibility
 
-## Périmètre actuel
+[Français](fr/nextcloud-compatibility.md)
 
-Le but est d'utiliser les applications Nextcloud pour les opérations courantes
-de fichiers. Le web utilise une API native ; les deux adaptateurs appellent le
-même service de fichiers et appliquent la même isolation des utilisateurs.
+LiteCloud implements the subset of Nextcloud interfaces needed for everyday file
+operations. The web interface uses the native API and shares its file operations
+and access checks with WebDAV. Local HTTP tests cover the protocol. Validation
+with real desktop and mobile apps remains open.
 
-Les contrats sont vérifiés par des scénarios HTTP locaux sans réseau externe.
-**Aucune version d'application Nextcloud réelle n'est encore certifiée.** Les
-premiers essais doivent couvrir le desktop et le mobile utilisés par la famille.
+## Supported operations
 
-## Fonctions implémentées
+| Interface     | Support                                                             |
+| ------------- | ------------------------------------------------------------------- |
+| `/status.php` | Discovery, installed server state and LiteCloud identity            |
+| OCS v1/v2     | Capabilities, current user and revocation of the current app token  |
+| Login Flow v2 | Start, browser sign-in and approval, single-use token delivery      |
+| Basic Auth    | Revocable app password                                              |
+| WebDAV        | `/remote.php/dav/files/{user}/` and `/remote.php/webdav`            |
+| Reads         | `OPTIONS`, `PROPFIND` with depth 0/1, `GET`, `HEAD`, single Range   |
+| Writes        | `PUT`, `MKCOL`, `MOVE`, `COPY`, and `DELETE` to LiteCloud trash     |
+| Conditions    | `If-Match`, `If-None-Match`, `Overwrite`, same-origin `Destination` |
+| Metadata      | Stable IDs, permissions, dates, type, size and quota                |
+| Large uploads | Chunking v2, listing, resumption, deletion and assembly             |
+| OCS Share API | Read-only public file links, creation, listing, edits, revocation   |
 
-| Surface       | Fonctionnement                                                           |
-| ------------- | ------------------------------------------------------------------------ |
-| `/status.php` | Découverte, serveur installé et identité LiteCloud                       |
-| OCS v1/v2     | Capacités, utilisateur connecté, suppression du jeton courant            |
-| Login Flow v2 | Initialisation, connexion navigateur, approbation, polling unique        |
-| Basic Auth    | Jeton d'application personnel, révocable ; pas le mot de passe principal |
-| WebDAV        | `/remote.php/dav/files/{user}/`, alias `/remote.php/webdav`              |
-| Lecture       | `OPTIONS`, `PROPFIND Depth: 0/1`, `GET`, `HEAD`, Range simple et ETag    |
-| Écriture      | `PUT`, `MKCOL`, `MOVE`, `COPY`, `DELETE` vers la corbeille               |
-| Conditions    | `If-Match`, `If-None-Match`, `Overwrite`, `Destination` même origine     |
-| Métadonnées   | Identifiants stables, permissions, dates, type, taille, quota            |
-| Gros fichiers | Envois découpés v2, liste/reprise, suppression de fragments, assemblage  |
+The Nextcloud version fields advertise a **32.0 compatibility profile**.
+LiteCloud identifies itself by name and exposes its own version through
+`/api/v1/server`. Capabilities indicate the supported features. See
+[public shares](public-shares.md#api) for the OCS v2 sharing subset.
 
-Les champs de version Nextcloud annoncent un **profil de compatibilité 32.0**,
-distinct de la version propre à LiteCloud (`/api/v1/server`). Le produit reste
-identifié comme LiteCloud. Les capacités désactivent les fonctions non prises en
-charge ; la version de profil ne signifie pas qu'un serveur Nextcloud complet
-est reproduit.
+## Login and transfers
 
-L'URL publique doit être une origine HTTPS, sans sous-chemin. Les réponses du
-Login Flow et les destinations WebDAV s'y réfèrent sans faire confiance à
-l'en-tête Host ou à des en-têtes proxy fournis par le client. Une autorisation
-contient un identifiant navigateur dans le fragment de l'URL, retiré par le
-frontend après lecture ; il n'est pas envoyé comme paramètre de requête aux
-journaux HTTP.
+Set the public URL to an exact HTTPS origin without a subpath. Login Flow and
+WebDAV destination checks use the configured origin. Web sign-in grants the
+client its own app password after explicit approval. Basic Auth takes this app
+password. The approval page reads a browser identifier from the URL fragment and
+removes the fragment.
 
-Le polling Login Flow v2 accepte un POST avec `token` dans un formulaire
-URL-encodé (Android et desktop), ou dans la query avec un corps vide, comme le
-[SDK iOS](https://github.com/nextcloud/NextcloudKit/blob/HEAD/Sources/NextcloudKit/NextcloudKit%2BLogin.swift).
-Les paramètres répétés ou contradictoires sont refusés. GET ne délivre aucun
-jeton. L'approbation explicite, l'expiration et la consommation unique sont
-identiques pour les deux formats. Ne pas journaliser les paramètres, corps ou
-réponses de ce parcours : ils contiennent des secrets de connexion.
+The polling endpoint accepts POST with `token` in a URL-encoded form, or a query
+token with an empty body for clients such as the iOS SDK. Duplicate or
+conflicting parameters are refused. Polling returns the app password once after
+approval. Keep bodies, query parameters, and responses out of logs.
 
-Le client Android 35.0.2 vérifie ensuite les informations OCS de l'utilisateur
-et l'existence de sa racine WebDAV par HEAD. HEAD sur une collection existante
-renvoie 200 avec ses métadonnées, sans lire ses enfants ni télécharger de
-contenu. L'authentification et l'isolation entre comptes restent obligatoires.
-Cette séquence est vérifiée dans les tests HTTP ; elle ne certifie pas une
-connexion depuis un appareil Android réel.
-
-Pour distinguer un polling absent, en attente (404), refusé ou réussi (200), le
-journal du service contient l'événement `nextcloud_login_poll` et son code HTTP.
-Il ne contient ni chemin, paramètre, jeton ni identité utilisateur :
+Android 35.0.2 checks the OCS user record and sends HEAD to the user's DAV root.
+A valid collection returns 200 with metadata and no content. The HTTP suite
+covers this request sequence with authentication and account isolation. Use the
+`nextcloud_login_poll` event to check for the status returned during polling
+(404 while pending, 200 on delivery); it omits credentials and account details.
 
 ```sh
 sudo journalctl -u litecloud --since '5 minutes ago' --no-pager \
   | grep nextcloud_login_poll
 ```
 
-Les fragments sont numérotés, limités à 10000 et triés avant assemblage. Le
-serveur ne les expose pas en téléchargement. `OC-Total-Length` est vérifié à
-l'assemblage, `X-OC-Mtime` permet de conserver la date du fichier. La taille
-maximale du fichier et le quota restent imposés côté serveur, même si le client
-annonce une autre taille.
+Uploads allow up to 10,000 numbered chunks. The server lists them for resumption
+and sorts them at assembly without serving their contents individually. Assembly
+verifies `OC-Total-Length` and supports `X-OC-Mtime` to preserve the file
+modification time. File limits and quota still apply. Allow room for both chunks
+and the assembled file.
 
-## Limites assumées
+## Unsupported operations
 
-- Pas de Login Flow v1, LDAP/OIDC, CalDAV, CardDAV, apps, Talk ou fédération.
-- Pas de partage public, miniature serveur, favoris, versions ou corbeille via
-  les API Nextcloud correspondantes. La corbeille LiteCloud reste utilisable sur
-  le web, y compris pour les suppressions faites en WebDAV.
-- `PROPPATCH` renvoie un multistatus de refus : les propriétés sont protégées.
-  Les propriétés inconnues dans `PROPFIND` obtiennent leur propre `404`.
-- Pas de `LOCK`, `UNLOCK`, `REPORT`, `Depth: infinity` ni Range multipart.
-- Limites explicites : 2000 entrées par réponse de dossier, 4 Mio de XML, 32
-  niveaux. Un dépassement est refusé ; aucune liste partielle n'est présentée
-  comme complète.
-- Les transferts découpés utilisent temporairement davantage d'espace et de
-  quota. Le moteur ne fournit pas de chiffrement compatible Nextcloud.
+- Login Flow v1, LDAP/OIDC, CalDAV, CardDAV, Nextcloud apps, Talk and
+  federation.
+- Nextcloud public WebDAV, folder and account-to-account sharing, server
+  thumbnails, favorites, versions, trash APIs, and Nextcloud file encryption.
+  Files deleted via WebDAV go to the LiteCloud web trash.
+- DAV property changes, `LOCK`, `UNLOCK`, `REPORT`, `Depth: infinity`, and
+  multipart Range. `PROPPATCH` returns a refusal in a multistatus response.
+  Unknown `PROPFIND` properties receive individual 404 entries.
 
-## Reprise des données
+Responses reject operations that exceed the 2,000-entry or 4 MiB XML limits. The
+maximum path depth is 32.
 
-SQLite utilise le schéma propre à LiteCloud. Le format des fichiers utilisateurs
-reste indépendant de la base. Le manifeste natif d'identités permet de
-reconstruire des comptes inactifs et `reindex` reconstruit les métadonnées de
-fichiers.
+## Migrating data
 
-L'[import hors ligne](migration.md) copie les fichiers locaux choisis vers un
-stockage neuf, avec correspondance explicite des comptes et quotas. Il refuse
-les liens, les marqueurs de chiffrement et les destinations existantes. Il
-reprend les empreintes bcrypt/Argon2id Nextcloud prises en charge depuis un
-export privé `users.jsonl`, sans mot de passe en clair ni accès à la base
-Nextcloud. Les comptes restent inactifs jusqu'à vérification puis activation.
+[Offline import](migration.md) copies selected local files, quotas and
+compatible password hashes into a new LiteCloud data directory. File IDs,
+sessions, app tokens, shares, versions, trash, external storage, and MFA from
+Nextcloud are outside the import scope. Authorize clients again. Both servers
+require exclusive write access to their own storage.
 
-Partages, versions, corbeille Nextcloud, stockages externes et MFA ne sont pas
-repris. Les identifiants de fichiers, sessions et jetons Nextcloud ne sont pas
-portables : reconnecter les clients et vérifier leur comportement sur les
-nouvelles identités. Deux serveurs actifs ne doivent pas partager les mêmes
-fichiers en écriture.
+## Client validation
 
-## Essai d'ensemble attendu
+Use a disposable account and sync folder first. On the desktop and mobile
+versions you intend to use, add the HTTPS URL and approve the device in the
+browser. Verify directory listing, simple and chunked upload, download, copy,
+rename, move, deletion, interruption and resumption, modification conflicts, and
+device revocation. Clients can propagate deletions. Verify their initial sync
+behavior before connecting a directory containing your only copy.
 
-Ajouter l'URL publique dans le client, se connecter dans le navigateur et
-autoriser le nouvel appareil. Vérifier liste, upload simple et découpé,
-download, renommage, déplacement, copie, suppression, interruption/reprise et
-conflit de modification. Vérifier ensuite qu'une révocation depuis le web
-empêche de nouvelles opérations.
+## References
 
-L'essai doit d'abord utiliser un compte et un dossier jetables. Ne pas connecter
-immédiatement une synchronisation bidirectionnelle à l'unique copie des données
-familiales : le client applique aussi les suppressions reçues du serveur.
-
-## Références officielles
-
-- [Opérations WebDAV](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html)
+- [WebDAV operations](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/basic.html)
 - [Login Flow v2](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/LoginFlow/index.html#login-flow-v2)
-- [Téléversements découpés](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/chunking.html)
-- [API OCS](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/OCS/ocs-api-overview.html)
-- [Restauration Nextcloud](https://docs.nextcloud.com/server/stable/admin_manual/maintenance/restore.html)
-- [Stockage des mots de passe et jetons](https://docs.nextcloud.com/server/stable/admin_manual/installation/harden_server.html#passwords)
+- [Chunked upload](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/WebDAV/chunking.html)
+- [OCS API](https://docs.nextcloud.com/server/latest/developer_manual/client_apis/OCS/ocs-api-overview.html)

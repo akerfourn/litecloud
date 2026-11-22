@@ -12,10 +12,10 @@ describe('public share periods', () => {
     expect(localShareDate(null)).toBe('');
   });
   it('should reject impossible dates and reversed or zero-length periods', () => {
-    expect(sharePeriod('2030-02-30T12:00', '')).toContain('valides');
-    expect(sharePeriod('not-a-date', '')).toContain('valides');
-    expect(sharePeriod('2030-04-12T18:30', '2030-04-12T18:30')).toContain('postérieure');
-    expect(sharePeriod('2030-04-12T18:30', '2030-04-11T18:30')).toContain('postérieure');
+    expect(sharePeriod('2030-02-30T12:00', '')).toContain('valid local date and time');
+    expect(sharePeriod('not-a-date', '')).toContain('valid local date and time');
+    expect(sharePeriod('2030-04-12T18:30', '2030-04-12T18:30')).toContain('end after it starts');
+    expect(sharePeriod('2030-04-12T18:30', '2030-04-11T18:30')).toContain('end after it starts');
   });
   it('should preserve precise API bounds when their date fields were not edited', () => {
     const base = new Date('2030-04-12T18:30').getTime() / 1000;
@@ -30,10 +30,10 @@ describe('public share periods', () => {
   });
   it('should distinguish a scheduled link from an active or expired link', () => {
     for (const [status, label] of [
-      ['suspended', 'Suspendu'],
-      ['active', 'Actif'],
-      ['scheduled', 'Programmé'],
-      ['expired', 'Expiré'],
+      ['suspended', 'Suspended'],
+      ['active', 'Active'],
+      ['scheduled', 'Scheduled'],
+      ['expired', 'Expired'],
     ] as const)
       expect(shareStatus({ status } as ShareLink)).toBe(label);
   });

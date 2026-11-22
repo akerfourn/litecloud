@@ -1,3 +1,4 @@
+import { translate } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, joinPath, HttpError } from './api';
 import { transferUpload, type UploadLimits } from './upload-transfer';
@@ -71,7 +72,10 @@ export function useUploads(username: string, onSettled: () => void) {
         if (controller.signal.aborted) status = 'cancelled';
         let message = errorMessage(error);
         if (controller.signal.aborted && finalizing)
-          message = 'Annulation demandée pendant la finalisation. Vérifiez le dossier.';
+          message = translate(
+            'Cancellation was requested during finalization. Check the folder.',
+            'Annulation demandée pendant la finalisation. Vérifiez le dossier.',
+          );
         update(job.id, { status, message });
         if (error instanceof HttpError && error.status === 401) pending.current = [];
       }
@@ -109,7 +113,8 @@ export function useUploads(username: string, onSettled: () => void) {
     active.current?.abort();
     setJobs((previous) =>
       previous.map((job) => {
-        if (job.status === 'waiting') return { ...job, status: 'cancelled', message: 'Annulé.' };
+        if (job.status === 'waiting')
+          return { ...job, status: 'cancelled', message: translate('Cancelled.', 'Annulé.') };
         return job;
       }),
     );

@@ -2,6 +2,7 @@ use super::*;
 
 const QUOTA: &str = "/api/v1/admin/users/bob/quota";
 const PREVIEWS: &str = "/api/v1/admin/preview-settings";
+const INSTANCE_LANGUAGE: &str = "/api/v1/admin/language";
 
 fn settings() -> Value {
     json!({"image_auto_bytes": 0, "pdf_auto_bytes": 1024, "text_auto_bytes": 0})
@@ -24,6 +25,31 @@ async fn bob_quota(f: &Fixture) -> i64 {
         })
         .await
         .unwrap()
+}
+
+#[tokio::test]
+async fn test_instance_language_should_require_admin_confirmation_and_be_publicly_readable() {
+    let f = Fixture::new(100_000).await;
+    let public = "/api/v1/server";
+    let original = json_body(f.send("GET", public, "", &[], "").await).await;
+    assert_eq!(original["default_language"], "en");
+    let mut cookie = f.login("alice").await;
+    let preference = json!({"default_language": "fr"});
+    let bob = f.login("bob").await;
+    promote(&f).await;
+    let (secret, _) = enroll(&f, &mut cookie).await;
+    let code = next_code(&f, &secret);
+
+    let non_admin = admin_change(&f, &bob, INSTANCE_LANGUAGE, preference.clone(), &code).await;
+    assert_eq!(non_admin.status(), StatusCode::FORBIDDEN);
+    let rejected = admin_change(&f, &cookie, INSTANCE_LANGUAGE, preference.clone(), "").await;
+    assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
+    let accepted = admin_change(&f, &cookie, INSTANCE_LANGUAGE, preference.clone(), &code).await;
+    assert_eq!(accepted.status(), StatusCode::OK);
+    assert_eq!(json_body(accepted).await, preference);
+
+    let saved = json_body(f.send("GET", public, "", &[], "").await).await;
+    assert_eq!(saved["default_language"], "fr");
 }
 
 #[tokio::test]
@@ -57,7 +83,7 @@ async fn test_admin_writes_should_require_a_fresh_code_for_each_modification_wit
         json_body(denied).await["error"]
             .as_str()
             .unwrap()
-            .contains("déjà utilisé")
+            .contains("previously used")
     );
     let code = next_code(&f, &secret);
     let accepted = admin_change(&f, &cookie, QUOTA, json!({"quota": 512}), &code).await;

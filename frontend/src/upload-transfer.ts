@@ -1,3 +1,4 @@
+import { translate } from './language';
 import { HttpError, formatSize } from './api';
 import { sendUploadRequest, type UploadRequest } from './upload-request';
 
@@ -71,7 +72,12 @@ async function sendPart(
       return;
     } catch (error: unknown) {
       if (attempt >= 2 || !isTransient(error) || request.signal.aborted) throw error;
-      update(`Connexion interrompue, nouvelle tentative ${attempt + 1}/2…`);
+      update(
+        translate(
+          `Connection interrupted. Retry ${attempt + 1}/2…`,
+          `Connexion interrompue, nouvelle tentative ${attempt + 1}/2…`,
+        ),
+      );
       await dependencies.wait(1000 * (attempt + 1), request.signal);
     }
   }
@@ -95,7 +101,13 @@ async function sendChunks(input: UploadInput, dependencies: UploadDependencies):
       signal.throwIfAborted();
       const remainingParts = Math.ceil((file.size - offset) / chunkBytes);
       if (part + remainingParts - 1 > limits.max_chunks)
-        throw new HttpError(413, 'La limite du proxy impose trop de fragments pour ce fichier.');
+        throw new HttpError(
+          413,
+          translate(
+            'The proxy limit requires too many chunks for this file.',
+            'La limite du proxy impose trop de fragments pour ce fichier.',
+          ),
+        );
       const body = file.slice(offset, Math.min(file.size, offset + chunkBytes));
       const message = `Fragment ${part} · ${formatSize(chunkBytes)} maximum`;
       update({ progress: offset / file.size, status: 'uploading', message });
@@ -122,7 +134,10 @@ async function sendChunks(input: UploadInput, dependencies: UploadDependencies):
         if (chunkBytes <= dependencies.policy.minimumChunkBytes)
           throw new HttpError(
             413,
-            'Le proxy refuse même les petits fragments. Vérifiez sa configuration.',
+            translate(
+              'The proxy rejected even the smallest chunks. Check its configuration.',
+              'Le proxy refuse même les petits fragments. Vérifiez sa configuration.',
+            ),
           );
         chunkBytes = Math.max(dependencies.policy.minimumChunkBytes, Math.floor(chunkBytes / 2));
         continue;
@@ -134,7 +149,10 @@ async function sendChunks(input: UploadInput, dependencies: UploadDependencies):
     update({
       progress: 1,
       status: 'finalizing',
-      message: 'Assemblage et enregistrement du fichier…',
+      message: translate(
+        'Assembling and saving the file…',
+        'Assemblage et enregistrement du fichier…',
+      ),
     });
     // Never retry publication blindly: the file may already exist if its response was lost.
     try {
@@ -148,7 +166,10 @@ async function sendChunks(input: UploadInput, dependencies: UploadDependencies):
       if (isTransient(error))
         throw new HttpError(
           error.status,
-          "La finalisation n'a pas été confirmée. Actualisez le dossier avant un nouvel envoi.",
+          translate(
+            'Finalization was not confirmed. Refresh the folder before uploading again.',
+            "La finalisation n'a pas été confirmée. Actualisez le dossier avant un nouvel envoi.",
+          ),
         );
       throw error;
     }
@@ -166,7 +187,10 @@ async function sendChunks(input: UploadInput, dependencies: UploadDependencies):
       } catch (error: unknown) {
         if (!(error instanceof HttpError) || error.status !== 404)
           console.warn(
-            'Le nettoyage du transfert est indisponible ; des fragments temporaires peuvent rester sur le serveur.',
+            translate(
+              'Cleanup failed. Temporary chunks may remain on the server.',
+              'Le nettoyage du transfert est indisponible ; des fragments temporaires peuvent rester sur le serveur.',
+            ),
           );
       }
     }
@@ -185,11 +209,20 @@ export async function transferUpload(
     !Number.isInteger(limits.max_chunks) ||
     limits.max_chunks <= 0
   )
-    throw new HttpError(502, "Les limites d'envoi du serveur sont invalides.");
+    throw new HttpError(
+      502,
+      translate(
+        'The server returned invalid upload limits.',
+        "Les limites d'envoi du serveur sont invalides.",
+      ),
+    );
   if (file.size > limits.max_file_bytes)
     throw new HttpError(
       413,
-      `Ce fichier dépasse la limite du serveur (${formatSize(limits.max_file_bytes)}).`,
+      translate(
+        `This file exceeds the server limit (${formatSize(limits.max_file_bytes)}).`,
+        `Ce fichier dépasse la limite du serveur (${formatSize(limits.max_file_bytes)}).`,
+      ),
     );
   if (file.size < dependencies.policy.threshold) {
     try {
@@ -205,7 +238,7 @@ export async function transferUpload(
           let message = '';
           if (progress === 1) {
             status = 'finalizing';
-            message = 'Enregistrement du fichier…';
+            message = translate('Saving the file…', 'Enregistrement du fichier…');
           }
           update({ progress, status, message });
         },

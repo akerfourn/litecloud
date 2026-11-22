@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useState } from 'preact/hooks';
 import { api, type StorageSnapshot } from './api';
 import { Icon } from './icons';
@@ -8,6 +9,7 @@ interface Quota extends StorageSnapshot {
 }
 
 export function QuotaMeter({ revision }: { revision: number }) {
+  useLanguage();
   const [quota, setQuota] = useState<Quota | null>(null);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -49,7 +51,11 @@ export function QuotaMeter({ revision }: { revision: number }) {
   function refresh() {
     setRetry((value) => value + 1);
   }
-  let content = <span className="storage-detail">Calcul de l'espace utilisé…</span>;
+  let content = (
+    <span className="storage-detail">
+      {translate('Calculating storage usage…', "Calcul de l'espace utilisé…")}
+    </span>
+  );
   if (quota !== null && quota.used !== null)
     content = (
       <StorageUsage
@@ -58,25 +64,25 @@ export function QuotaMeter({ revision }: { revision: number }) {
         trash={quota.trash ?? 0}
         transfers={quota.transfers ?? 0}
         sizeStatus={quota.size_status}
-        label="Espace de stockage utilisé"
+        label={translate('Storage used', 'Espace de stockage utilisé')}
       />
     );
   let failure = null;
   if (error)
     failure = (
       <button className="storage-retry" onClick={refresh}>
-        Réessayer le calcul de l'espace
+        {translate('Retry the storage calculation', "Réessayer le calcul de l'espace")}
       </button>
     );
   return (
     <section className="storage-meter">
       <div>
         <Icon name="cloud" />
-        <span>Votre espace</span>
+        <span>{translate('Your storage', 'Votre espace')}</span>
       </div>
       {content}
       {failure}
-      <p>Un coin pour ce qui compte.</p>
+      <p>{translate('Your account storage quota.', 'Un coin pour ce qui compte.')}</p>
     </section>
   );
 }

@@ -17,19 +17,19 @@ describe('file transfer destinations', () => {
     expect(isInsideSource(folder, 'Documents/Photos')).toBe(true);
     expect(isInsideSource(folder, 'Documents/Photos/Été')).toBe(true);
     expect(isInsideSource(folder, 'Documents/Photos anciennes')).toBe(false);
-    expect(transferError(folder, 'Documents/Photos/Été', 'Copie')).toContain('lui-même');
+    expect(transferError(folder, 'Documents/Photos/Été', 'Copie')).toContain('inside itself');
     expect(transferError(folder, 'Documents/Photos anciennes', 'Photos')).toBe('');
   });
   it('allows moving to the root and renaming a copy in the current directory', () => {
     expect(transferError(folder, '', folder.name)).toBe('');
-    expect(transferError(folder, 'Documents', folder.name)).toContain('autre dossier');
+    expect(transferError(folder, 'Documents', folder.name)).toContain('different folder');
     expect(transferError(folder, 'Documents', 'Photos sauvegardées')).toBe('');
     expect(parentPath(folder.path)).toBe('Documents');
     expect(parentPath('Photos')).toBe('');
   });
   it('rejects names that would change the chosen directory or contain control characters', () => {
     for (const name of ['', '.', '..', '../Photos', 'été/photos', 'a\0b', 'a\nb'])
-      expect(transferError(folder, '', name)).toContain('nom sans séparateur');
+      expect(transferError(folder, '', name)).toContain('name without folder separators');
     expect(transferError(folder, '', 'Été & souvenirs.jpg')).toBe('');
   });
   it('leaves platform-specific printable filename restrictions to the server', () => {

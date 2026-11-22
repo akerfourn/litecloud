@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useState } from 'preact/hooks';
 import { api, errorMessage, type FileEntry } from './api';
 import { Icon } from './icons';
@@ -15,6 +16,7 @@ export function ShareCollection({
   entry: FileEntry | null;
   onChanged?: () => void;
 }) {
+  useLanguage();
   const [shares, setShares] = useState<ShareLink[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -67,7 +69,7 @@ export function ShareCollection({
     createButton = (
       <button className="primary" onClick={create} disabled={loading}>
         <Icon name="plus" />
-        Créer un lien
+        {translate('Create a link', 'Créer un lien')}
       </button>
     );
   let feedback = null;
@@ -77,11 +79,16 @@ export function ShareCollection({
         {error}
       </p>
     );
-  let content = <p className="share-empty muted">Aucun lien de partage pour le moment.</p>;
+  let content = (
+    <p className="share-empty muted">
+      {translate('No share links yet.', 'Aucun lien de partage pour le moment.')}
+    </p>
+  );
   if (loading && shares.length === 0)
     content = (
       <p role="status">
-        <span className="spinner" /> Chargement des partages…
+        <span className="spinner" />
+        {translate(' Loading shares…', ' Chargement des partages…')}
       </p>
     );
   else if (error !== '' && shares.length === 0) content = <></>;
@@ -99,7 +106,11 @@ export function ShareCollection({
     <div className="share-collection">
       <div className="share-collection-toolbar">
         {createButton}
-        <RefreshButton label="Actualiser les partages" loading={loading} onRefresh={reload} />
+        <RefreshButton
+          label={translate('Refresh shares', 'Actualiser les partages')}
+          loading={loading}
+          onRefresh={reload}
+        />
       </div>
       {feedback}
       {content}

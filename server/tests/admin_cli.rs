@@ -49,7 +49,10 @@ async fn test_admin_cli_should_change_roles_offline_and_reset_totp_without_losin
         .unwrap();
     let blocked = command(&path, &["users", "admin", "alice"]);
     assert!(!blocked.status.success());
-    assert!(String::from_utf8_lossy(&blocked.stderr).contains("Une instance utilise déjà"));
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("An instance already uses"));
+    let blocked_french = command(&path, &["users", "admin", "alice", "--lang", "fr"]);
+    assert!(!blocked_french.status.success());
+    assert!(String::from_utf8_lossy(&blocked_french.stderr).contains("Une instance utilise déjà"));
     drop(state);
     let output = command(&path, &["users", "admin", "alice"]);
     assert!(

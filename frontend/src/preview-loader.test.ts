@@ -38,7 +38,7 @@ it('returns text as text and never interprets markup', async () => {
   expect(fetcher).toHaveBeenCalledWith('/api/v1/content?path=notes.txt', {
     credentials: 'same-origin',
     signal,
-    headers: { 'If-Match': '"fixture"' },
+    headers: { 'Accept-Language': 'en', 'If-Match': '"fixture"' },
   });
 });
 

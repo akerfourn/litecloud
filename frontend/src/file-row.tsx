@@ -1,3 +1,4 @@
+import { locale, translate, useLanguage } from './language';
 import { FileActions } from './file-actions';
 import type { FileItemProps } from './file-card';
 import { FileSymbol } from './file-symbol';
@@ -15,6 +16,7 @@ export function FileRow({
   onRemove,
   drag,
 }: FileItemProps) {
+  useLanguage();
   const target = useFolderDrop(entry.path, drag);
   function start(event: DragEvent) {
     drag.start(event, entry);
@@ -52,8 +54,11 @@ export function FileRow({
             onDragStart={start}
             onDragEnd={drag.end}
             onClick={move}
-            aria-label={`Déplacer ${entry.name}`}
-            title="Glisser pour déplacer, ou cliquer pour choisir un dossier"
+            aria-label={translate(`Move ${entry.name}`, `Déplacer ${entry.name}`)}
+            title={translate(
+              'Drag to move, or click to choose a folder',
+              'Glisser pour déplacer, ou cliquer pour choisir un dossier',
+            )}
           >
             <Icon name="grip" />
           </button>
@@ -68,7 +73,7 @@ export function FileRow({
         {size}
       </td>
       <td className="file-date">
-        {new Date(entry.modified * 1000).toLocaleDateString('fr-FR', {
+        {new Date(entry.modified * 1000).toLocaleDateString(locale(), {
           day: 'numeric',
           month: 'short',
           year: 'numeric',

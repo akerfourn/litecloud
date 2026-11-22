@@ -1,81 +1,52 @@
-# Invitations et récupération de compte
+# Invitations and account recovery
 
-À partir de 0.9.0, l'administrateur peut générer un lien à transmettre lui-même,
-sans configurer d'envoi d'email. La création et la révocation demandent son code
-2FA habituel. La consultation des liens en attente reste en lecture seule.
+[Français](fr/account-links.md)
 
-## Inviter une personne
+Administrators create and revoke links after confirming with a fresh
+[2FA code](administration.md#confirm-administrative-changes). Send links
+privately to the intended recipient. LiteCloud requires no email service.
 
-1. Dans **Administration**, choisir **Inviter une personne**.
-2. Indiquer l'identifiant et le quota en Gio, puis confirmer avec un nouveau
-   code de l'application d'authentification.
-3. Copier le lien affiché et le transmettre à la personne par un canal privé.
-4. La personne ouvre le lien et choisit son mot de passe, puis se connecte par
-   le formulaire habituel.
+## Invite a user
 
-Le lien est valable **7 jours**. Le compte n'est créé qu'après validation du mot
-de passe ; il est actif, sans privilège d'administration. L'identifiant et le
-quota proviennent de l'invitation et ne peuvent pas être remplacés par le
-destinataire. Le 2FA peut ensuite être configuré dans **Mon profil**.
+1. Open Administration and start an invitation.
+2. Enter a username and quota in GiB, then confirm with an authenticator code.
+3. Copy the displayed link and send it privately.
+4. The recipient opens the link, sets a new password, then signs in normally.
 
-Une nouvelle invitation pour le même identifiant remplace la précédente. Un
-identifiant déjà utilisé ne peut pas être invité à nouveau.
+An invitation lasts seven days. Completing it creates an active account without
+admin rights, with the username and quota chosen by the administrator. A new
+invitation for the same username replaces the pending one. A username already
+registered cannot be invited again.
 
-## Réinitialiser un mot de passe
+## Reset a password
 
-Dans la liste des utilisateurs, le bouton en forme de cadenas génère un lien
-pour le compte choisi. Il est valable **1 heure** et ne change rien tant que la
-personne n'a pas choisi et confirmé son nouveau mot de passe. Un compte
-désactivé ne peut pas récupérer l'accès par ce mécanisme.
+Use the lock action on the account row to generate a reset link. The link lasts
+one hour and applies to active accounts. The password changes only after the
+recipient completes the form. Users with 2FA must also provide an authenticator
+code or an unused recovery code.
 
-Si le 2FA est activé sur le compte, le formulaire demande aussi un code de
-l'application ou un code de secours inutilisé. Le second facteur et le rôle sont
-conservés. La réinitialisation déconnecte les sessions web et révoque les accès
-d'application et les demandes de connexion en attente. La personne doit ensuite
-se connecter normalement, avec son second facteur s'il est activé.
+The reset retains the role and second factor and revokes web sessions, app
+passwords, pending device approvals, and [public shares](public-shares.md). The
+user then signs in again. A new reset link replaces the previous one.
 
-Un nouveau lien de réinitialisation remplace le précédent pour ce compte. Les
-fichiers, la corbeille et le quota ne sont pas modifiés.
+## Manage pending links
 
-## Liens en attente et révocation
+The pending links list shows each recipient, link type and expiry. A fresh TOTP
+code confirms revocation. Generate a new link if you close the initial copy
+dialog. Used and expired links disappear from the list. Revoking the recipient's
+or issuing admin's access invalidates their pending links. Restoring a backup
+revokes all pending invitations and resets.
 
-Depuis 0.10.0, la réinitialisation du mot de passe révoque aussi les
-[partages publics](public-shares.md) du compte. Cela retire les accès délégués
-qui auraient pu être créés avant la récupération du compte.
+## Token handling
 
-La section **Liens d'accès en attente** affiche le destinataire, le type de lien
-et son expiration. Elle permet de révoquer un lien après confirmation 2FA. Les
-liens utilisés ou expirés ne figurent plus dans cette liste.
+A link uses `/access#token=…`. The browser reads the fragment, removes it from
+the address, and holds the token in page memory. The fragment is omitted from
+navigation requests. Opening another link in the same tab replaces the previous
+token. After reloading, reopen the original link.
 
-Le lien complet est affiché uniquement au moment de sa génération. Si cette
-fenêtre a été fermée avant la copie, générer un nouveau lien. Les liens sont
-invalidés lorsque les accès de leur destinataire ou de l'admin émetteur sont
-révoqués, notamment lors d'un changement de mot de passe ou de rôle. Une
-restauration de sauvegarde révoque toutes les invitations et récupérations en
-attente, comme les anciennes connexions.
-
-## Secret dans le fragment
-
-La forme du lien est `/access#token=…`. Le fragment après `#` n'est pas envoyé
-avec la requête HTTP de navigation et ne se retrouve donc pas dans les URL des
-journaux du serveur. Le navigateur l'extrait et le retire de la barre d'adresse,
-puis transmet le jeton dans le corps JSON d'une requête POST sur la même
-origine. Un lien reçu dans le même onglet remplace correctement le précédent.
-
-Le jeton reste seulement en mémoire dans la page. Recharger celle-ci après
-l'effacement du fragment impose de rouvrir le lien original. La simple ouverture
-ou l'inspection ne consomme pas le lien : seul l'enregistrement du mot de passe
-l'utilise. Une prévisualisation de message ne crée donc pas de compte et ne
-change aucun mot de passe.
-
-Les réponses utilisent `Cache-Control: no-store` et
-`Referrer-Policy: no-referrer`. SQLite conserve uniquement l'empreinte SHA-256
-d'un secret de 256 bits ; aucun jeton lisible n'est enregistré. La consommation
-du lien et l'écriture du compte partagent une transaction. Les calculs de mot de
-passe respectent le même budget mémoire que les connexions, avec un seul calcul
-à la fois. Les points d'entrée publics sont limités en fréquence.
-
-Références :
-[fragments URI (MDN)](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment)
-et
-[récupération de mot de passe (OWASP)](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+The same-origin POST sends the token in JSON. Simply opening the URL, including
+in a message preview, does not use the link. Responses use
+`Cache-Control: no-store` and `Referrer-Policy: no-referrer`. SQLite stores the
+SHA-256 digest of a 256-bit secret. Link consumption and the account change
+share one transaction. The public endpoints are rate-limited and password
+operations share the sign-in password calculation budget.

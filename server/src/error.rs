@@ -1,6 +1,7 @@
+use crate::language::{Language, localized};
 use axum::{
     Json,
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
@@ -49,7 +50,7 @@ impl AppError {
 
 impl std::fmt::Display for AppError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.message)
+        formatter.write_str(localized(self.message))
     }
 }
 
@@ -64,10 +65,16 @@ impl IntoResponse for AppError {
         let mut response = (
             self.status,
             Json(ErrorBody {
-                error: self.message,
+                error: localized(self.message),
             }),
         )
             .into_response();
+        response
+            .headers_mut()
+            .insert(header::CONTENT_LANGUAGE, Language::current().header());
+        response
+            .headers_mut()
+            .append(header::VARY, HeaderValue::from_static("Accept-Language"));
         if matches!(
             self.status,
             StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE

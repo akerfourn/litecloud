@@ -1,6 +1,7 @@
 import type { PDFDocumentLoadingTask } from 'pdfjs-dist';
 import type { EventBus, PDFViewer } from 'pdfjs-dist/types/web/pdf_viewer.component';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { getLanguage } from './language';
 import type { FileEntry } from './api';
 import { contentUrl } from './file-types';
 import type { PreviewSource } from './preview-source';
@@ -47,7 +48,7 @@ export async function openPdf(
   events.on('pagechanging', (event: { pageNumber: number }) => onPage(event.pageNumber));
   const loading = pdf.getDocument({
     url: source?.contentUrl ?? contentUrl(entry.path),
-    httpHeaders: { 'If-Match': `"${entry.etag}"` },
+    httpHeaders: { 'Accept-Language': getLanguage(), 'If-Match': `"${entry.etag}"` },
     disableAutoFetch: true,
     disableStream: true,
     rangeChunkSize: 256 * 1024,

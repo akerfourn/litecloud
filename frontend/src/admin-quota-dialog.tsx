@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, formatSize, formString } from './api';
 import { Icon } from './icons';
@@ -16,6 +17,7 @@ export function AdminQuotaDialog({
   onClose: () => void;
   onSaved: (username: string, quota: number) => void;
 }) {
+  useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const confirmation = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(String(account.quota / 1024 ** 3));
@@ -47,7 +49,12 @@ export function AdminQuotaDialog({
     if (busy || !(event.currentTarget instanceof HTMLFormElement)) return;
     const quota = quotaBytes(formString(new FormData(event.currentTarget), 'quota'));
     if (quota === null) {
-      setError('Indiquez un quota positif inférieur à 8 millions de Gio.');
+      setError(
+        translate(
+          'Enter a positive quota below 8 million GiB.',
+          'Indiquez un quota positif inférieur à 8 millions de Gio.',
+        ),
+      );
       return;
     }
     void save(quota);
@@ -81,21 +88,30 @@ export function AdminQuotaDialog({
     );
   let storage = (
     <p>
-      Quota actuel : <strong>{formatSize(account.quota)}</strong>
+      {translate('Current quota: ', 'Quota actuel : ')}
+      <strong>{formatSize(account.quota)}</strong>
     </p>
   );
   if (usage !== undefined && usage.used !== null)
     storage = (
       <p>
-        <strong>{formatSize(usage.used)}</strong> utilisés sur {formatSize(account.quota)}, dont{' '}
-        {formatSize(usage.trash ?? 0)} dans la corbeille.
+        <strong>{formatSize(usage.used)}</strong>
+        {translate(' used out of ', ' utilisés sur ')}
+        {formatSize(account.quota)}
+        {translate(', including', ', dont')} {formatSize(usage.trash ?? 0)}
+        {translate(' in the trash.', ' dans la corbeille.')}
       </p>
     );
-  let explanation = 'Une baisse du quota conserve les fichiers existants.';
+  let explanation = translate(
+    'Reducing the quota preserves existing files.',
+    'Une baisse du quota conserve les fichiers existants.',
+  );
   const draft = quotaBytes(value);
   if (usage !== undefined && usage.used !== null && draft !== null && draft < usage.used)
-    explanation =
-      "Ce quota est inférieur à l'espace utilisé. Les fichiers sont conservés ; les nouveaux envois seront limités.";
+    explanation = translate(
+      'This quota is below current usage. Existing files are retained and new uploads will be limited.',
+      "Ce quota est inférieur à l'espace utilisé. Les fichiers sont conservés ; les nouveaux envois seront limités.",
+    );
   return (
     <dialog
       ref={dialog}
@@ -110,13 +126,13 @@ export function AdminQuotaDialog({
             <Icon name="rename" />
           </span>
           <div>
-            <h2 id="admin-quota-title">Modifier le quota</h2>
+            <h2 id="admin-quota-title">{translate('Edit quota', 'Modifier le quota')}</h2>
             <p id="admin-quota-user">{account.username}</p>
           </div>
         </header>
         <div className="admin-dialog-storage">{storage}</div>
         <label>
-          Quota en Gio
+          {translate('Quota in GiB', 'Quota en Gio')}
           <input
             name="quota"
             type="number"
@@ -134,10 +150,10 @@ export function AdminQuotaDialog({
         {errorContent}
         <div className="button-row">
           <button type="button" onClick={close} disabled={busy}>
-            Annuler
+            {translate('Cancel', 'Annuler')}
           </button>
           <button className="primary" type="submit" disabled={busy || draft === account.quota}>
-            Enregistrer
+            {translate('Save', 'Enregistrer')}
           </button>
         </div>
       </form>

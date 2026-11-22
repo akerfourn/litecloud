@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useRef, useState } from 'preact/hooks';
 import { Icon } from './icons';
 import { shareDateLabel, shareStatus, type ShareLink } from './shares';
@@ -11,8 +12,9 @@ export function ShareList({
   onEdit: (share: ShareLink) => void;
   onRevoke: (share: ShareLink) => void;
 }) {
+  useLanguage();
   return (
-    <ul className="share-list" aria-label="Liens de partage">
+    <ul className="share-list" aria-label={translate('Share links', 'Liens de partage')}>
       {shares.map((share) => (
         <ShareRow key={share.id} share={share} onEdit={onEdit} onRevoke={onRevoke} />
       ))}
@@ -29,25 +31,29 @@ function ShareRow({
   onEdit: (share: ShareLink) => void;
   onRevoke: (share: ShareLink) => void;
 }) {
+  useLanguage();
   function edit() {
     onEdit(share);
   }
   function revoke() {
     onRevoke(share);
   }
-  let protection = <span>Sans mot de passe</span>;
+  let protection = <span>{translate('No password', 'Sans mot de passe')}</span>;
   if (share.password_protected)
     protection = (
       <span>
-        <Icon name="lock" /> Protégé
+        <Icon name="lock" />
+        {translate(' Protected', ' Protégé')}
       </span>
     );
   let suspension = null;
   if (share.status === 'suspended')
     suspension = (
       <p className="hint">
-        Ce partage est suspendu pendant une opération sur le fichier. Si l'opération est terminée,
-        actualisez la liste. S'il reste suspendu, révoquez ce lien et créez-en un nouveau.
+        {translate(
+          'This link is suspended during a file operation. After the operation, refresh the list. If it remains suspended, revoke it and create a new link.',
+          "Ce partage est suspendu pendant une opération sur le fichier. Si l'opération est terminée, actualisez la liste. S'il reste suspendu, révoquez ce lien et créez-en un nouveau.",
+        )}
       </p>
     );
   return (
@@ -63,23 +69,38 @@ function ShareRow({
       </div>
       <div className="share-details">
         {protection}
-        <span>Début : {shareDateLabel(share.starts_at, 'immédiat')}</span>
-        <span>Fin : {shareDateLabel(share.expires_at, 'sans expiration')}</span>
+        <span>
+          {translate('Starts: ', 'Début : ')}
+          {shareDateLabel(share.starts_at, translate('immediately', 'immédiat'))}
+        </span>
+        <span>
+          {translate('Ends: ', 'Fin : ')}
+          {shareDateLabel(share.expires_at, translate('no expiry', 'sans expiration'))}
+        </span>
       </div>
       <ShareLinkField share={share} />
       {suspension}
       <div className="button-row">
-        <button onClick={edit} aria-label={`Modifier le partage de ${share.name}`}>
+        <button
+          onClick={edit}
+          aria-label={translate(
+            `Edit share for ${share.name}`,
+            `Modifier le partage de ${share.name}`,
+          )}
+        >
           <Icon name="rename" />
-          Modifier
+          {translate('Edit', 'Modifier')}
         </button>
         <button
           className="danger-text"
           onClick={revoke}
-          aria-label={`Révoquer le partage de ${share.name}`}
+          aria-label={translate(
+            `Revoke share for ${share.name}`,
+            `Révoquer le partage de ${share.name}`,
+          )}
         >
           <Icon name="close" />
-          Révoquer
+          {translate('Revoke', 'Révoquer')}
         </button>
       </div>
     </li>
@@ -87,16 +108,17 @@ function ShareRow({
 }
 
 function ShareLinkField({ share }: { share: ShareLink }) {
+  useLanguage();
   const input = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState('');
   async function copy() {
     try {
       await navigator.clipboard.writeText(share.url);
-      setMessage('Lien copié.');
+      setMessage(translate('Link copied.', 'Lien copié.'));
     } catch {
       input.current?.focus();
       input.current?.select();
-      setMessage('Copiez le lien sélectionné.');
+      setMessage(translate('Copy the selected link.', 'Copiez le lien sélectionné.'));
     }
   }
   function click() {
@@ -107,15 +129,15 @@ function ShareLinkField({ share }: { share: ShareLink }) {
       <div className="share-link-field">
         <input
           ref={input}
-          aria-label={`Lien de partage de ${share.name}`}
+          aria-label={translate(`Share link for ${share.name}`, `Lien de partage de ${share.name}`)}
           value={share.url}
           readOnly
         />
         <button
           className="icon-button"
           onClick={click}
-          aria-label={`Copier le lien de ${share.name}`}
-          title="Copier le lien"
+          aria-label={translate(`Copy link for ${share.name}`, `Copier le lien de ${share.name}`)}
+          title={translate('Copy link', 'Copier le lien')}
         >
           <Icon name="copy" />
         </button>

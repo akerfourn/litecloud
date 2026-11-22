@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useState } from 'preact/hooks';
 import { api, errorMessage } from './api';
 import { type AccountLink, type AccountLinkAction, linkExpiry, linkPurpose } from './account-links';
@@ -17,6 +18,7 @@ function PendingLink({
   link: AccountLink;
   onRevoke: (action: AccountLinkAction) => void;
 }) {
+  useLanguage();
   function revoke() {
     onRevoke({ kind: 'revoke', link });
   }
@@ -25,14 +27,19 @@ function PendingLink({
       <div>
         <strong>{link.username}</strong>
         <span className="muted">
-          {linkPurpose(link.purpose)} · Expire le {linkExpiry(link.expires_at)}
+          {linkPurpose(link.purpose)}
+          {translate(' · Expires on ', ' · Expire le ')}
+          {linkExpiry(link.expires_at)}
         </span>
       </div>
       <button
         className="icon-button"
         onClick={revoke}
-        aria-label={`Révoquer le lien pour ${link.username}`}
-        title="Révoquer le lien"
+        aria-label={translate(
+          `Revoke the link for ${link.username}`,
+          `Révoquer le lien pour ${link.username}`,
+        )}
+        title={translate('Revoke link', 'Révoquer le lien')}
       >
         <Icon name="close" />
       </button>
@@ -41,6 +48,7 @@ function PendingLink({
 }
 
 export function AdminAccountLinks({ action, onAction, revision }: AdminAccountLinksProps) {
+  useLanguage();
   const [links, setLinks] = useState<AccountLink[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -72,11 +80,11 @@ export function AdminAccountLinks({ action, onAction, revision }: AdminAccountLi
   function changed() {
     setRefresh((value) => value + 1);
   }
-  let content = <p className="muted">Aucun lien en attente.</p>;
+  let content = <p className="muted">{translate('No pending links.', 'Aucun lien en attente.')}</p>;
   if (loading)
     content = (
       <p className="muted" role="status">
-        Chargement des liens…
+        {translate('Loading links…', 'Chargement des liens…')}
       </p>
     );
   else if (error !== '')
@@ -98,10 +106,14 @@ export function AdminAccountLinks({ action, onAction, revision }: AdminAccountLi
     dialog = <AdminLinkDialog action={action} onClose={close} onChanged={changed} />;
   return (
     <section className="card admin-account-links" aria-labelledby="admin-links-title">
-      <h2 id="admin-links-title">Liens d’accès en attente</h2>
+      <h2 id="admin-links-title">
+        {translate('Pending account links', 'Liens d’accès en attente')}
+      </h2>
       <p className="muted">
-        Invitations et réinitialisations à transmettre manuellement. Les liens utilisés ou expirés
-        disparaissent de cette liste.
+        {translate(
+          'Send invitations and reset links manually. Used and expired links disappear from this list.',
+          'Invitations et réinitialisations à transmettre manuellement. Les liens utilisés ou expirés disparaissent de cette liste.',
+        )}
       </p>
       {content}
       {dialog}

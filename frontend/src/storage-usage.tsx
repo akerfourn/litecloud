@@ -1,3 +1,4 @@
+import { locale, translate, useLanguage } from './language';
 import { formatSize, type SizeStatus } from './api';
 import './storage-usage.css';
 
@@ -22,6 +23,7 @@ export function StorageUsage({
   transfers = 0,
   sizeStatus = 'ready',
 }: StorageUsageProps) {
+  useLanguage();
   const files = Math.max(0, used - trash - transfers);
   let filesEnd = 0;
   let trashEnd = 0;
@@ -33,15 +35,18 @@ export function StorageUsage({
   let title: string | undefined;
   if (sizeStatus !== 'ready') {
     prefix = '≈ ';
-    title = 'Dernière mesure conservée ; actualisation en arrière-plan.';
+    title = translate(
+      'Last measured value, updating in the background.',
+      'Dernière mesure conservée ; actualisation en arrière-plan.',
+    );
   }
   let legend = null;
   if (trash > 0 || transfers > 0)
     legend = <StorageLegend files={files} trash={trash} transfers={transfers} />;
   let percentage = null;
   if (showPercentage) {
-    let text = `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format((used / quota) * 100)} %`;
-    if (used > quota) text = 'Quota dépassé';
+    let text = `${new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format((used / quota) * 100)} %`;
+    if (used > quota) text = translate('Over quota', 'Quota dépassé');
     percentage = <span>{text}</span>;
   }
   return (
@@ -52,7 +57,10 @@ export function StorageUsage({
         max={quota}
         value={Math.min(used, quota)}
         aria-label={label}
-        aria-valuetext={`${prefix}${formatSize(used)} sur ${formatSize(quota)}, dont ${formatSize(trash)} dans la corbeille et ${formatSize(transfers)} en transfert`}
+        aria-valuetext={translate(
+          `${prefix}${formatSize(used)} of ${formatSize(quota)}, including ${formatSize(trash)} in trash and ${formatSize(transfers)} in transfers`,
+          `${prefix}${formatSize(used)} sur ${formatSize(quota)}, dont ${formatSize(trash)} dans la corbeille et ${formatSize(transfers)} en transfert`,
+        )}
         title={title}
       />
       <span className={detailClassName}>
@@ -61,7 +69,8 @@ export function StorageUsage({
             {prefix}
             {formatSize(used)}
           </strong>{' '}
-          sur {formatSize(quota)}
+          {translate('of ', 'sur ')}
+          {formatSize(quota)}
         </span>
         {percentage}
       </span>
@@ -79,13 +88,25 @@ function StorageLegend({
   trash: number;
   transfers: number;
 }) {
+  useLanguage();
   let transferLabel = null;
   if (transfers > 0)
-    transferLabel = <span data-kind="transfers">Transferts {formatSize(transfers)}</span>;
+    transferLabel = (
+      <span data-kind="transfers">
+        {translate('Transfers ', 'Transferts ')}
+        {formatSize(transfers)}
+      </span>
+    );
   return (
     <span className="storage-usage-legend">
-      <span data-kind="files">Fichiers {formatSize(files)}</span>
-      <span data-kind="trash">Corbeille {formatSize(trash)}</span>
+      <span data-kind="files">
+        {translate('Files ', 'Fichiers ')}
+        {formatSize(files)}
+      </span>
+      <span data-kind="trash">
+        {translate('Trash ', 'Corbeille ')}
+        {formatSize(trash)}
+      </span>
       {transferLabel}
     </span>
   );

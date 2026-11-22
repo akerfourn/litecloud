@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import type { FileEntry } from './api';
 import type { FileAction } from './file-action';
 import { Icon } from './icons';
@@ -9,6 +10,7 @@ export function FileShareBadge({
   entry: FileEntry;
   onAction: (action: FileAction) => void;
 }) {
+  useLanguage();
   function open() {
     onAction({ kind: 'share', entry });
   }
@@ -17,8 +19,11 @@ export function FileShareBadge({
     <button
       className="icon-button file-share-badge"
       onClick={open}
-      title="Lien public actif ou programmé"
-      aria-label={`Gérer les partages de ${entry.name}`}
+      title={translate('Active or scheduled public link', 'Lien public actif ou programmé')}
+      aria-label={translate(
+        `Manage shares for ${entry.name}`,
+        `Gérer les partages de ${entry.name}`,
+      )}
     >
       <Icon name="share" />
     </button>

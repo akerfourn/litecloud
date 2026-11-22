@@ -1,3 +1,4 @@
+import { translate, useLanguage } from './language';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, errorMessage, formString, formatSize, type FileEntry } from './api';
 import { Icon } from './icons';
@@ -18,6 +19,7 @@ interface OpenShare {
 }
 
 export default function PublicShare({ token }: { token: string | null }) {
+  useLanguage();
   const [link, setLink] = useState<LockedShare | OpenShare | null>(null);
   const [loading, setLoading] = useState(token !== null);
   const [busy, setBusy] = useState(false);
@@ -80,22 +82,31 @@ export default function PublicShare({ token }: { token: string | null }) {
   }
   if (link !== null && !link.password_required) return <SharedFile link={link} />;
   let content = (
-    <p className="muted">Rouvrez le lien complet transmis par le propriétaire du fichier.</p>
+    <p className="muted">
+      {translate(
+        'Open the full link the file owner sent you.',
+        'Rouvrez le lien complet transmis par le propriétaire du fichier.',
+      )}
+    </p>
   );
   if (loading)
     content = (
       <p role="status">
-        <span className="spinner" /> Vérification du partage…
+        <span className="spinner" />
+        {translate(' Checking the share…', ' Vérification du partage…')}
       </p>
     );
   else if (link?.password_required === true)
     content = (
       <form onSubmit={submit}>
         <p className="muted">
-          Ce fichier est protégé. Saisissez le mot de passe transmis avec le partage.
+          {translate(
+            'Enter the password the file owner sent you.',
+            'Ce fichier est protégé. Saisissez le mot de passe transmis avec le partage.',
+          )}
         </p>
         <label>
-          Mot de passe du partage
+          {translate('Share password', 'Mot de passe du partage')}
           <input
             type="password"
             name="password"
@@ -107,7 +118,7 @@ export default function PublicShare({ token }: { token: string | null }) {
           />
         </label>
         <button className="primary" disabled={busy}>
-          Ouvrir le fichier
+          {translate('Open file', 'Ouvrir le fichier')}
         </button>
       </form>
     );
@@ -123,7 +134,7 @@ export default function PublicShare({ token }: { token: string | null }) {
       <span className="dialog-emblem">
         <Icon name="share" />
       </span>
-      <h1>Un fichier vous attend.</h1>
+      <h1>{translate('Shared file', 'Un fichier vous attend.')}</h1>
       {feedback}
       {content}
     </section>
@@ -131,6 +142,7 @@ export default function PublicShare({ token }: { token: string | null }) {
 }
 
 function SharedFile({ link }: { link: OpenShare }) {
+  useLanguage();
   const source = useMemo<PreviewSource>(() => {
     const url = `/api/v1/public-shares/${link.id}/content?etag=${encodeURIComponent(link.entry.etag)}`;
     return { contentUrl: url, mediaUrl: `${url}&media=true`, public: true };
@@ -140,14 +152,18 @@ function SharedFile({ link }: { link: OpenShare }) {
       <div className="public-share-heading">
         <div>
           <p className="eyebrow">
-            <Icon name="share" /> Un fichier partagé avec vous
+            <Icon name="share" />
+            {translate(' A file shared with you', ' Un fichier partagé avec vous')}
           </p>
           <h1>{link.entry.name}</h1>
-          <p className="muted">{formatSize(link.entry.size)} · Lecture seule</p>
+          <p className="muted">
+            {formatSize(link.entry.size)}
+            {translate(' · Read-only', ' · Lecture seule')}
+          </p>
         </div>
         <a className="button primary" href={source.contentUrl} download={link.entry.name}>
           <Icon name="download" />
-          Télécharger
+          {translate('Download', 'Télécharger')}
         </a>
       </div>
       <PreviewSettingsProvider initial={link.settings}>

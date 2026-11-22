@@ -1,3 +1,4 @@
+import { translate } from './language';
 import { useRef, useState } from 'preact/hooks';
 
 export function useFileDrop(
@@ -31,7 +32,12 @@ export function useFileDrop(
     if (event.dataTransfer === null) return;
     for (const item of Array.from(event.dataTransfer.items)) {
       if (item.webkitGetAsEntry?.()?.isDirectory === true) {
-        onError('Pour ajouter un dossier, créez-le ici puis sélectionnez ses fichiers.');
+        onError(
+          translate(
+            'To upload a folder, create it here and select the files to add.',
+            'Pour ajouter un dossier, créez-le ici puis sélectionnez ses fichiers.',
+          ),
+        );
         return;
       }
     }
