@@ -90,7 +90,7 @@ La version 0.10.0 ajoute le schéma 8 pour les partages publics. Sauvegarder la
 base et `.mfa-key` avant installation : un binaire 0.9.x ne peut pas ouvrir ce
 schéma. La clé protège aussi les secrets des liens, même sans compte avec 2FA.
 
-La version 0.11.0 ajoute le schéma 9 pour les réglages de langue de l’instance
+La version 0.12.0 ajoute le schéma 9 pour les réglages de langue de l’instance
 et des comptes. Les comptes existants héritent du réglage de l’instance.
 
 Préserver une sauvegarde récente des fichiers. Pour conserver aussi l'ancienne
@@ -133,7 +133,7 @@ redémarre automatiquement un service précédemment actif :
 
 ```sh
 sudo systemctl start litecloud
-sudo apt install ./litecloud_0.11.0-1_amd64.deb
+sudo apt install ./litecloud_0.12.0-1_amd64.deb
 sudo systemctl status litecloud
 ```
 

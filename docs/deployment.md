@@ -33,7 +33,7 @@ Transfer the package to the server. Replace the example package name with your
 built file.
 
 ```sh
-sudo apt install ./litecloud_0.11.0-1_amd64.deb
+sudo apt install ./litecloud_0.12.0-1_amd64.deb
 sudoedit /etc/litecloud/litecloud.env
 ```
 

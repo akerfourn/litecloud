@@ -1,3 +1,15 @@
+litecloud (0.12.0-1) UNRELEASED; urgency=medium
+
+  * Add a live English and French switch to the web interface.
+  * Save account language preferences and let administrators set the instance
+    default with 2FA confirmation.
+  * Add SQLite schema 9 for language preferences and support it in backup
+    restoration.
+  * Localize application errors and add a language option to the offline CLI.
+  * Ship English and French documentation and declare the MIT license.
+
+ -- LiteCloud local packaging <root@localhost>  Sun, 22 Nov 2026 17:48:15 +0000
+
 litecloud (0.11.0-1) UNRELEASED; urgency=medium
 
   * Send large browser uploads as sequential WebDAV chunks from 32 MiB.
