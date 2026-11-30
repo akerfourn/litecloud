@@ -4,8 +4,8 @@
 
 ## Objectif
 
-LiteCloud vise le stockage personnel pour une dizaine de comptes sur un petit
-serveur Linux doté de 1 Gio de RAM. Il s’appuie sur un processus Rust, une base
+LiteCloud vise le stockage personnel pour une dizaine de comptes sur un serveur
+Linux disposant de peu de mémoire. Il s’appuie sur un processus Rust, une base
 SQLite et des fichiers ordinaires sur disque. L’interface web et les clients
 Nextcloud passent par des API différentes qui utilisent les mêmes opérations sur
 les fichiers et les mêmes règles d’accès aux comptes.

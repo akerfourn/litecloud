@@ -4,10 +4,10 @@
 
 ## Design goals
 
-LiteCloud targets personal storage for around ten accounts on a small Linux
-server with 1 GiB of RAM. It uses one Rust process, SQLite, and ordinary files
-on disk. The native web API and the Nextcloud-compatible interfaces share the
-same file operations and account isolation.
+LiteCloud targets personal storage for around ten accounts on a Linux server
+with limited memory. It uses one Rust process, SQLite, and ordinary files on
+disk. The native web API and the Nextcloud-compatible interfaces share the same
+file operations and account isolation.
 
 ```text
 Preact web app   --> Native API  --+

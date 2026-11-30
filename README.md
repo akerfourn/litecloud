@@ -3,14 +3,14 @@
 [Français](README.fr.md)
 
 LiteCloud is a self-hosted file server for small installations. It targets
-around ten users on a Linux server with 1 GiB of RAM. One Rust process serves a
-static Preact/TypeScript web interface, stores metadata in SQLite, and keeps
+around ten users on a Linux server with limited memory. One Rust process serves
+a static Preact/TypeScript web interface, stores metadata in SQLite, and keeps
 user files as ordinary files on disk.
 
 **Status: early, functional, and still being validated in real deployments.**
 Automated tests cover the core file operations and protocol flows. Memory use on
-the target hardware and interoperability with actual Nextcloud desktop and
-mobile clients still need validation.
+low-memory systems and interoperability with Nextcloud desktop and mobile
+clients still need validation.
 
 ## Features
 

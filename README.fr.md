@@ -3,14 +3,14 @@
 [English](README.md)
 
 LiteCloud est un serveur de fichiers à héberger soi-même. Il est conçu pour une
-dizaine de comptes sur un serveur Linux doté de 1 Gio de RAM. Un seul processus
-Rust sert l’interface web Preact/TypeScript. Les métadonnées sont dans SQLite et
-les fichiers restent sur disque, dans leur format d’origine.
+dizaine de comptes sur un serveur Linux disposant de peu de mémoire. Un seul
+processus Rust sert l’interface web Preact/TypeScript. Les métadonnées sont dans
+SQLite et les fichiers restent sur disque, dans leur format d’origine.
 
 **État du projet** — LiteCloud fonctionne et reste en cours de validation sur
 des installations réelles. Les tests automatisés couvrent les principales
-opérations. Il reste à mesurer la mémoire sur le matériel cible et à essayer les
-applications Nextcloud de bureau et mobiles.
+opérations. Il reste à mesurer la consommation sur des machines disposant de peu
+de mémoire et à essayer les applications Nextcloud de bureau et mobiles.
 
 ## Fonctions
 
