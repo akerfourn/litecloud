@@ -13,7 +13,8 @@
   "license": "MIT",
   "name": "litecloud",
   "overrides": {
-    "minimatch": "11.0.1"
+    "minimatch": "11.0.19",
+    "node-html-parser": "9.0.22"
   },
   "private": true,
   "scripts": {

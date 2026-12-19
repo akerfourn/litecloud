@@ -8,9 +8,11 @@ Rust. `package.json` indique les versions pour Volta. Depuis la racine, lancez
 `npm ci` pour installer les dépendances verrouillées.
 
 `package.json` force une version corrigée de `minimatch` pour les outils de
-vérification du code. Revoyez ce réglage lorsque leurs dépendances incluront le
-correctif.
-[Avis de sécurité GitHub](https://github.com/advisories/GHSA-g3hv-75wg-m249).
+vérification du code. Il impose aussi au plugin de prérendu une version de
+`node-html-parser` compatible avec une version corrigée de `css-what`. Revoyez
+ces réglages lorsque les dépendances amont incluront les correctifs.
+[Avis sur minimatch](https://github.com/advisories/GHSA-3924-r96c-gp9w) ·
+[Avis sur css-what](https://github.com/advisories/GHSA-4x64-245j-54h4).
 
 ## Windows
 

@@ -107,7 +107,8 @@ pub fn destination(state: &AppState, headers: &HeaderMap, user: &User) -> Result
     let url = origin
         .join(raw)
         .map_err(|_| AppError::bad_request("Destination invalide."))?;
-    if url.origin() != origin.origin()
+    if url.scheme() != origin.scheme()
+        || url.origin() != origin.origin()
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()

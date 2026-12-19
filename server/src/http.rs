@@ -149,10 +149,10 @@ async fn security_headers(State(state): State<AppState>, request: Request, next:
     if native_write && let Err(error) = auth::check_browser_write(&state, request.headers()) {
         return error.into_response();
     }
-    let request = if request.method() != "PUT" {
-        timed_body(request)
-    } else {
+    let request = if streams_file_upload(&request) {
         request
+    } else {
+        timed_body(request)
     };
     let mut response = next.run(request).await;
     drop(permit);
@@ -233,6 +233,14 @@ async fn not_found() -> Response {
     AppError::new(StatusCode::NOT_FOUND, "route not found").into_response()
 }
 
+fn streams_file_upload(request: &Request) -> bool {
+    let path = request.uri().path();
+    request.method() == "PUT"
+        && (path == "/api/v1/content"
+            || path.starts_with("/remote.php/dav/")
+            || path.starts_with("/remote.php/webdav/"))
+}
+
 fn timed_body(request: Request) -> Request {
     use futures_util::StreamExt;
     let (parts, body) = request.into_parts();
@@ -257,4 +265,33 @@ fn timed_body(request: Request) -> Request {
             }
         });
     Request::from_parts(parts, axum::body::Body::from_stream(stream))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Request, streams_file_upload};
+
+    #[test]
+    fn test_request_deadline_should_leave_only_file_uploads_on_the_streaming_timeout() {
+        for (method, path, streams) in [
+            ("PUT", "/api/v1/content?path=photo.png", true),
+            ("PUT", "/remote.php/dav/files/alice/photo.png", true),
+            ("PUT", "/remote.php/dav/uploads/alice/upload/1", true),
+            ("PUT", "/remote.php/webdav/photo.png", true),
+            ("PUT", "/api/v1/shares/5", false),
+            (
+                "PUT",
+                "/ocs/v2.php/apps/files_sharing/api/v1/shares/5",
+                false,
+            ),
+            ("MOVE", "/remote.php/dav/uploads/alice/upload/.file", false),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(streams_file_upload(&request), streams, "{method} {path}");
+        }
+    }
 }

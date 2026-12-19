@@ -7,11 +7,12 @@ series, and npm 11.x. The Rust toolchain and components are selected by
 `rust-toolchain.toml`. The Volta versions are declared in `package.json`. Use
 `npm ci` from the repository root to install the locked dependencies.
 
-The minimum tool versions and compiler components live in the manifests and
-toolchain file. The `minimatch` override in `package.json` applies a security
-fix to the lint toolchain. Revisit it when the resolved lint dependencies
-include the fix.
-[GitHub advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249).
+The npm overrides in `package.json` keep the lint toolchain on a patched
+`minimatch` and let the development toolchain's prerendering plugin use a
+version of `node-html-parser` that supports a patched `css-what`. Revisit the
+overrides when upstream dependencies resolve to patched versions on their own.
+[minimatch advisory](https://github.com/advisories/GHSA-3924-r96c-gp9w) ·
+[css-what advisory](https://github.com/advisories/GHSA-4x64-245j-54h4).
 
 ## Windows
 
