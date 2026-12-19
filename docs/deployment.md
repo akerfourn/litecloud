@@ -27,13 +27,17 @@ dependencies through `dh_shlibdeps`. The amd64 package is the CI target. To
 build for arm64, use `npm run package:deb -- linux/arm64` with a builder that
 supports that architecture and verify it separately.
 
+GitHub Actions builds the Debian package when a branch push changes the version
+in `debian/changelog`. Use the same command locally to verify a package before
+changing its version.
+
 ## Install and configure
 
 Transfer the package to the server. Replace the example package name with your
 built file.
 
 ```sh
-sudo apt install ./litecloud_0.12.0-1_amd64.deb
+sudo apt install ./litecloud_0.12.1-1_amd64.deb
 sudoedit /etc/litecloud/litecloud.env
 ```
 
@@ -172,8 +176,8 @@ rather than a folder already linked to Nextcloud.
 
 `debian/changelog` sets the package version. The leading version matches the
 Rust and npm application version. The suffix `-1` identifies the first packaging
-revision for that application version. For example, package `0.12.0-1` contains
-LiteCloud `0.12.0`. Later revisions can change the packaging without changing
+revision for that application version. For example, package `0.12.1-1` contains
+LiteCloud `0.12.1`. Later revisions can change the packaging without changing
 the application version. The build checks that the application and package
 versions agree.
 

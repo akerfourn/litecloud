@@ -57,15 +57,30 @@ jobs:
 
   debian:
     name: Debian package (amd64)
+    if: github.event_name == 'push' && github.ref_type == 'branch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check whether the Debian version changed
+        id: debian_version
+        shell: bash
+        env:
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          changed=$(bash scripts/debian-version-changed.sh "$BEFORE" "$DEFAULT_BRANCH")
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
+        if: steps.debian_version.outputs.changed == 'true'
         with:
           node-version: 24.15.0
       - name: Build and verify the Debian package in disposable containers
+        if: steps.debian_version.outputs.changed == 'true'
         run: npm run package:deb
       - uses: actions/upload-artifact@v7
+        if: steps.debian_version.outputs.changed == 'true'
         with:
           name: litecloud-debian-amd64
           path: target/packages/*.deb

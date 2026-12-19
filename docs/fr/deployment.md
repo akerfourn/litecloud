@@ -29,12 +29,16 @@ les bibliothèques à déclarer comme dépendances. La CI cible amd64. Pour
 construire sur ARM64, utilisez `npm run package:deb -- linux/arm64` avec un
 moteur Docker compatible, puis vérifiez le paquet sur cette architecture.
 
+GitHub Actions construit le paquet Debian lorsqu’un push sur une branche change
+la version dans `debian/changelog`. Utilisez la même commande en local pour
+vérifier le paquet avant de changer sa version.
+
 ## Installer et paramétrer
 
 Transférez le paquet sur le serveur et utilisez le nom du fichier construit.
 
 ```sh
-sudo apt install ./litecloud_0.12.0-1_amd64.deb
+sudo apt install ./litecloud_0.12.1-1_amd64.deb
 sudoedit /etc/litecloud/litecloud.env
 ```
 
@@ -194,7 +198,7 @@ dossier déjà relié à Nextcloud.
 
 ## Mise à jour et désinstallation
 
-La version du paquet figure dans `debian/changelog`. Dans `0.12.0-1`, `0.12.0`
+La version du paquet figure dans `debian/changelog`. Dans `0.12.1-1`, `0.12.1`
 est la version de LiteCloud utilisée par Rust et npm, et `-1` indique la
 première révision Debian de cette version. Les révisions suivantes permettent de
 corriger le paquet sans changer la version de l’application. La construction
