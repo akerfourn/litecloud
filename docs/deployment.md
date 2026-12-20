@@ -31,6 +31,14 @@ GitHub Actions builds the Debian package when a branch push changes the version
 in `debian/changelog`. Use the same command locally to verify a package before
 changing its version.
 
+On the default branch, GitHub Actions publishes the verified amd64 package after
+the CI checks pass. The release tag includes the full Debian version, for
+example `debian/0.12.1-1`. Releases for application versions without a suffix
+use the notes in `docs/releases/<debian-version>.md`. Versions with an `alpha`,
+`beta`, `rc` or similar suffix get a generic testing message and the GitHub
+pre-release label. To publish a version already on the default branch, run the
+**ci** workflow manually from the **Actions** tab.
+
 ## Install and configure
 
 Transfer the package to the server. Replace the example package name with your

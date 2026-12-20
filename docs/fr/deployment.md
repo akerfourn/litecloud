@@ -33,6 +33,15 @@ GitHub Actions construit le paquet Debian lorsqu’un push sur une branche chang
 la version dans `debian/changelog`. Utilisez la même commande en local pour
 vérifier le paquet avant de changer sa version.
 
+Sur la branche par défaut, GitHub Actions publie le paquet amd64 après la
+réussite des vérifications. Le tag reprend la version Debian complète, par
+exemple `debian/0.12.1-1`. Pour une version de LiteCloud sans suffixe, les notes
+figurent dans `docs/releases/<version-debian>.md`. Les versions avec un suffixe
+comme `alpha`, `beta` ou `rc` sont signalées comme préversions sur GitHub et
+reçoivent un message générique pour les essais. Pour publier une version déjà
+présente sur la branche par défaut, lancez le workflow **ci** depuis l’onglet
+**Actions**.
+
 ## Installer et paramétrer
 
 Transférez le paquet sur le serveur et utilisez le nom du fichier construit.

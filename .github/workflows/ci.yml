@@ -3,6 +3,7 @@ name: ci
 on:
   pull_request:
   push:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -57,8 +58,12 @@ jobs:
 
   debian:
     name: Debian package (amd64)
-    if: github.event_name == 'push' && github.ref_type == 'branch'
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'branch') || (github.event_name ==
+      'workflow_dispatch' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    outputs:
+      build_deb: ${{ steps.debian_version.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -69,8 +74,13 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          changed=$(bash scripts/debian-version-changed.sh "$BEFORE" "$DEFAULT_BRANCH")
+          if [[ $EVENT_NAME == workflow_dispatch ]]; then
+            changed=true
+          else
+            changed=$(bash scripts/debian-version-changed.sh "$BEFORE" "$DEFAULT_BRANCH")
+          fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         if: steps.debian_version.outputs.changed == 'true'
@@ -86,6 +96,30 @@ jobs:
           path: target/packages/*.deb
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: Publish Debian release
+    needs: [backend, debian, frontend]
+    if: >-
+      github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch &&
+      needs.debian.outputs.build_deb == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: litecloud-release-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: litecloud-debian-amd64
+          path: target/packages
+      - name: Publish the verified Debian package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-debian-release.sh target/packages
 
   frontend:
     name: TypeScript
